@@ -90,6 +90,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val TAG = "ExoPlayerView"
+private const val STARTUP_STALL_TIMEOUT_MS = 4_000L
 private const val STALL_TIMEOUT_MS = 8_000L
 private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
@@ -280,23 +281,41 @@ fun ExoPlayerView(
         }
     }
 
-    // Stall watchdog: a stream that stays in BUFFERING (server accepted the
-    // request but never delivers bytes) used to hang forever with only the
-    // clock visible. After STALL_TIMEOUT_MS without leaving BUFFERING, fail
-    // over (DASH → progressive) or surface the retry overlay.
-    LaunchedEffect(isBuffering, stallEpoch) {
-        if (!isBuffering) return@LaunchedEffect
-        kotlinx.coroutines.delay(STALL_TIMEOUT_MS)
-        if (exoPlayer.playbackState == Player.STATE_BUFFERING && !hasError) {
-            val handled = onStall?.invoke() == true
-            stallEpoch++
-            if (handled) {
-                Log.w(TAG, "Playback stalled in BUFFERING for ${STALL_TIMEOUT_MS}ms — stepping down / falling back")
-            } else {
-                Log.w(TAG, "Playback stalled in BUFFERING for ${STALL_TIMEOUT_MS}ms — failing over")
-                hasError = true
-                errorMessage = "The server is not delivering video. Tap retry."
-                onError?.invoke()
+    // Unified startup (0:00) + mid-video stall watchdog: triggers when playback
+    // fails to advance for STARTUP_STALL_TIMEOUT_MS at 0:00 or STALL_TIMEOUT_MS
+    // mid-stream — whether stuck in BUFFERING or frozen in STATE_READY.
+    LaunchedEffect(videoUrl, stallEpoch) {
+        if (videoUrl.isBlank()) return@LaunchedEffect
+        var lastPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        var lastProgressAt = System.currentTimeMillis()
+        while (true) {
+            delay(500L)
+            val state = exoPlayer.playbackState
+            if (hasError || isEnded || !exoPlayer.playWhenReady || state == Player.STATE_IDLE) {
+                lastPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                lastProgressAt = System.currentTimeMillis()
+                continue
+            }
+            val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+            val now = System.currentTimeMillis()
+            if (kotlin.math.abs(pos - lastPos) >= 200L) {
+                lastPos = pos
+                lastProgressAt = now
+                continue
+            }
+            val limit = if (pos < 1_000L) STARTUP_STALL_TIMEOUT_MS else STALL_TIMEOUT_MS
+            if (now - lastProgressAt >= limit) {
+                val handled = onStall?.invoke() == true
+                stallEpoch++
+                if (handled) {
+                    Log.w(TAG, "Playback stuck at ${pos}ms for ${limit}ms (state=$state) — stepping down / falling back")
+                } else {
+                    Log.w(TAG, "Playback stuck at ${pos}ms for ${limit}ms (state=$state) — failing over")
+                    hasError = true
+                    errorMessage = "The server is not delivering video. Tap retry."
+                    onError?.invoke()
+                }
+                break
             }
         }
     }

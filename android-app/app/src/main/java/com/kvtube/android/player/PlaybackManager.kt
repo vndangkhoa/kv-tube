@@ -94,6 +94,36 @@ class PlaybackManager @Inject constructor(
             if (!proxied) return url
             return url.substring(0, pathStart) + GATEWAY_PREFIX + path
         }
+
+        internal const val STARTUP_STAGE_LOW = 0
+        internal const val STARTUP_STAGE_MID = 1
+        internal const val STARTUP_STAGE_FULL = 2
+
+        /**
+         * Staged ABR ramp after start-up so `PREFIX-HIT` cache speeds at t=0:00
+         * never bounce ExoPlayer straight to 1080p/4K before playback moves cleanly.
+         */
+        internal fun nextStartupStage(
+            currentStage: Int,
+            isPlaying: Boolean,
+            positionMs: Long,
+            bufferedAheadMs: Long
+        ): Int {
+            if (!isPlaying) return currentStage
+            if (currentStage == STARTUP_STAGE_LOW &&
+                positionMs >= 3_000L &&
+                bufferedAheadMs >= 4_000L
+            ) {
+                return STARTUP_STAGE_MID
+            }
+            if (currentStage == STARTUP_STAGE_MID &&
+                positionMs >= 10_000L &&
+                bufferedAheadMs >= 8_000L
+            ) {
+                return STARTUP_STAGE_FULL
+            }
+            return currentStage
+        }
     }
 
     // ---- adaptive streaming (ABR) --------------------------------------------
@@ -120,10 +150,10 @@ class PlaybackManager @Inject constructor(
         DefaultTrackSelector(
             context,
             AdaptiveTrackSelection.Factory(
-                /* minDurationForQualityIncreaseMs = */ 3_000,
-                /* maxDurationForQualityDecreaseMs = */ 12_000,
-                /* minDurationToRetainAfterDiscardMs = */ 12_000,
-                /* bandwidthFraction = */ 0.85f
+                /* minDurationForQualityIncreaseMs = */ 5_000,
+                /* maxDurationForQualityDecreaseMs = */ 8_000,
+                /* minDurationToRetainAfterDiscardMs = */ 8_000,
+                /* bandwidthFraction = */ 0.72f
             )
         ).also { applyTier(it, QualityTier.AUTO) }
     }
@@ -145,8 +175,45 @@ class PlaybackManager @Inject constructor(
 
     @Volatile var isDashActive: Boolean = false
         private set
-    @Volatile private var startupCapActive: Boolean = false
+    @Volatile private var startupStage: Int = STARTUP_STAGE_FULL
+    private val _firstFrameRendered = MutableStateFlow(false)
+    val firstFrameRendered: StateFlow<Boolean> = _firstFrameRendered.asStateFlow()
     private var currentTier: QualityTier = QualityTier.AUTO
+    private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private val rampCheckRunnable = object : Runnable {
+        override fun run() {
+            if (!isDashActive || currentTier != QualityTier.AUTO || startupStage >= STARTUP_STAGE_FULL) return
+            val pos = runCatching { player.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+            val bufferedAhead = runCatching {
+                (player.bufferedPosition - pos).coerceAtLeast(0L)
+            }.getOrDefault(0L)
+            val next = nextStartupStage(startupStage, player.isPlaying, pos, bufferedAhead)
+            if (next != startupStage) {
+                startupStage = next
+                if (next == STARTUP_STAGE_MID) {
+                    this@PlaybackManager.trackSelector.setParameters(
+                        this@PlaybackManager.trackSelector.buildUponParameters()
+                            .setAllowVideoMixedMimeTypeAdaptiveness(false)
+                            .setExceedVideoConstraintsIfNecessary(true)
+                            .setMaxVideoSize(Int.MAX_VALUE, 720)
+                            .setMaxVideoBitrate(2_400_000)
+                            .setForceHighestSupportedBitrate(false)
+                            .setPreferredVideoMimeTypes(*preferredMimes(allowAv1 = true))
+                    )
+                } else if (next == STARTUP_STAGE_FULL) {
+                    applyTier(this@PlaybackManager.trackSelector, currentTier)
+                }
+            }
+            if (startupStage < STARTUP_STAGE_FULL) {
+                mainHandler.postDelayed(this, 500L)
+            }
+        }
+    }
+
+    private fun cancelStartupRamp() {
+        mainHandler.removeCallbacks(rampCheckRunnable)
+        startupStage = STARTUP_STAGE_FULL
+    }
 
     /**
      * Applies [tier] by changing the track-selection constraints only — the
@@ -155,13 +222,13 @@ class PlaybackManager @Inject constructor(
      */
     fun setQualityTier(tier: QualityTier) {
         currentTier = tier
-        startupCapActive = false
+        cancelStartupRamp()
         applyTier(trackSelector, tier)
     }
 
     /** Steps stalled DASH playback down to a universally hardware-decoded 360p H.264 track. */
     fun stepDownForStall() {
-        startupCapActive = false
+        cancelStartupRamp()
         val b = trackSelector.buildUponParameters()
             .setAllowVideoMixedMimeTypeAdaptiveness(false)
             .setExceedVideoConstraintsIfNecessary(true)
@@ -170,6 +237,13 @@ class PlaybackManager @Inject constructor(
             .setForceHighestSupportedBitrate(false)
             .setPreferredVideoMimeTypes(MimeTypes.VIDEO_H264)
         trackSelector.setParameters(b)
+        if (player.playbackState == androidx.media3.common.Player.STATE_READY &&
+            player.currentPosition < 500L
+        ) {
+            player.seekTo(100L)
+        }
+        player.playWhenReady = true
+        player.play()
     }
 
     private fun applyTier(selector: DefaultTrackSelector, tier: QualityTier) {
@@ -212,11 +286,11 @@ class PlaybackManager @Inject constructor(
             .setLoadControl(
                 DefaultLoadControl.Builder()
                     .setBufferDurationsMs(
-                        /* minBufferMs = */ 8_000,
+                        /* minBufferMs = */ 10_000,
                         /* maxBufferMs = */ 50_000,
-                        // Start as soon as ~500ms is buffered for near-instant first frame.
-                        /* bufferForPlaybackMs = */ 500,
-                        /* bufferForPlaybackAfterRebufferMs = */ 1_500
+                        // Start as soon as ~250ms is buffered for near-instant first frame.
+                        /* bufferForPlaybackMs = */ 250,
+                        /* bufferForPlaybackAfterRebufferMs = */ 1_000
                     )
                     .setPrioritizeTimeOverSizeThresholds(true)
                     .build()
@@ -256,9 +330,10 @@ class PlaybackManager @Inject constructor(
                         val ms = android.os.SystemClock.elapsedRealtime() - lastSwitchAt
                         Log.w(TAG, "first frame ${ms}ms after source set (h=${_activeHeight.value})")
                         logToFile(TAG, "first frame ${ms}ms after source set (h=${_activeHeight.value})")
-                        if (startupCapActive) {
-                            startupCapActive = false
-                            applyTier(this@PlaybackManager.trackSelector, currentTier)
+                        _firstFrameRendered.value = true
+                        if (startupStage < STARTUP_STAGE_FULL && isDashActive && currentTier == QualityTier.AUTO) {
+                            mainHandler.removeCallbacks(rampCheckRunnable)
+                            mainHandler.postDelayed(rampCheckRunnable, 500L)
                         }
                     }
                 })
@@ -271,10 +346,12 @@ class PlaybackManager @Inject constructor(
                     ) {
                         if (bitrateEstimate <= 0) return
                         _bandwidthMbps.value = bitrateEstimate / 1_000_000f
-                        val now = android.os.SystemClock.elapsedRealtime()
-                        if (now - lastBandwidthPersistAt >= BANDWIDTH_PERSIST_INTERVAL_MS) {
-                            lastBandwidthPersistAt = now
-                            prefs.edit().putLong(PREF_BANDWIDTH_BPS, bitrateEstimate.coerceAtMost(8_000_000L)).apply()
+                        if (startupStage >= STARTUP_STAGE_FULL) {
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (now - lastBandwidthPersistAt >= BANDWIDTH_PERSIST_INTERVAL_MS) {
+                                lastBandwidthPersistAt = now
+                                prefs.edit().putLong(PREF_BANDWIDTH_BPS, bitrateEstimate.coerceAtMost(8_000_000L)).apply()
+                            }
                         }
                     }
                 })
@@ -378,8 +455,10 @@ class PlaybackManager @Inject constructor(
             loadedKey = key
             isDashActive = true
             _activeHeight.value = 0
+            _firstFrameRendered.value = false
+            mainHandler.removeCallbacks(rampCheckRunnable)
             if (currentTier == QualityTier.AUTO) {
-                startupCapActive = true
+                startupStage = STARTUP_STAGE_LOW
                 trackSelector.setParameters(
                     trackSelector.buildUponParameters()
                         .setAllowVideoMixedMimeTypeAdaptiveness(false)
@@ -390,13 +469,16 @@ class PlaybackManager @Inject constructor(
                         .setPreferredVideoMimeTypes(*preferredMimes(allowAv1 = true))
                 )
             } else {
-                startupCapActive = false
+                startupStage = STARTUP_STAGE_FULL
             }
             lastSwitchAt = android.os.SystemClock.elapsedRealtime()
             logToFile(TAG, "playDash($videoId) manifest host=${Uri.parse(manifestUrl).host} tier=$currentTier")
             player.setMediaSource(source)
             player.prepare()
             player.playWhenReady = true
+            if (startupStage < STARTUP_STAGE_FULL) {
+                mainHandler.postDelayed(rampCheckRunnable, 500L)
+            }
         } catch (t: Throwable) {
             Log.e(TAG, "playDash($videoId) failed", t)
             isDashActive = false
@@ -466,6 +548,8 @@ class PlaybackManager @Inject constructor(
 
             loadedKey = keyOfLoaded
             isDashActive = false
+            cancelStartupRamp()
+            _firstFrameRendered.value = false
             lastSwitchAt = now
             logToFile(TAG, "play($videoId) stream host=${Uri.parse(videoUrl).host} audio=${audioUrl?.let { Uri.parse(it).host }}")
             // Positional overload: the resume seek is applied atomically with
@@ -528,6 +612,8 @@ class PlaybackManager @Inject constructor(
         } catch (t: Throwable) {
             Log.w(TAG, "stopAndClear: ${t.message}")
         }
+        cancelStartupRamp()
+        _firstFrameRendered.value = false
         loadedKey = null
         isDashActive = false
         _activeHeight.value = 0

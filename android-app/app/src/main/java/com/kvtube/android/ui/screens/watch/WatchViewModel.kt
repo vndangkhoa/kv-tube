@@ -329,6 +329,13 @@ class WatchViewModel @Inject constructor(
                 // 1. FAST PATH FIRST: start adaptive DASH before firing metadata/comments
                 // so /api/v1/videos and comments never contend with Segment #1 over WARP.
                 val dashStarted = tryStartDash()
+                if (dashStarted) {
+                    // Let DASH manifest + init + Segment #1 finish without contending with
+                    // comments/videos/related over WARP (bounded to 1.2s max).
+                    withTimeoutOrNull(1_200L) {
+                        playbackManager.firstFrameRendered.first { it }
+                    }
+                }
 
                 loadComments()
                 launch {
