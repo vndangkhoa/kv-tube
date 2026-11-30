@@ -348,13 +348,14 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun downloadUpdate() {
-        val url = _uiState.value.updateInfo?.downloadUrl ?: return
+        val info = _uiState.value.updateInfo ?: return
+        val urls = listOf(info.downloadUrl) + info.fallbackUrls
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 isDownloading = true,
                 downloadProgress = 0f
             )
-            val file = updateManager.downloadUpdate(url) { progress ->
+            val file = updateManager.downloadUpdate(urls) { progress ->
                 _uiState.value = _uiState.value.copy(downloadProgress = progress)
             }
             if (file != null) {
