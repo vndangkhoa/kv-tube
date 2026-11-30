@@ -84,13 +84,13 @@ let invidiousSearchDegradedUntil = 0;
 
 // Direct videoplayback 302 redirect cache + streaming initial prefix cache (Init + sidx + Segment #1)
 const VIDEOPLAYBACK_REDIRECT_CACHE = new Map<string, { url: string; expiry: number }>();
-const AUDIO_PREFIX_BYTES = 262_144; // 256 KB
-const VIDEO_PREFIX_BYTES = 786_432; // 768 KB
+const AUDIO_PREFIX_BYTES = 163_840; // 160 KB
+const VIDEO_PREFIX_BYTES = 524_288; // 512 KB
 const HIGH_BITRATE_INIT_PREFIX_BYTES = 16_384; // 16 KB (init + sidx only for 1440p/4K)
 const PREFIX_CACHE_TTL_MS = 3 * 60 * 1000;
 const MAX_PREFIX_CACHE_ENTRIES = 16;
 const MAX_PREFIX_CACHE_BYTES = 16 * 1024 * 1024;
-const STARTUP_PREWARM_MAX_BPS = 1_600_000;
+const STARTUP_PREWARM_MAX_BPS = 750_000;
 const VIDEOPLAYBACK_POST_BODY = new Uint8Array([0x78, 0]);
 
 type StreamPrefixEntry = {
@@ -202,11 +202,38 @@ function buildStreamCacheKey(params: URLSearchParams): string {
   return xtags ? `${id}:${itag}:${xtags}` : `${id}:${itag}`;
 }
 
+async function fetchGooglevideoHop(
+  targetUrl: string,
+  method: 'GET' | 'POST',
+  headersToSend: Record<string, string>,
+  signal?: AbortSignal
+): Promise<Response> {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+    signal.addEventListener('abort', onAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), 10_000);
+  try {
+    return await fetch(targetUrl, {
+      method,
+      body: method === 'POST' ? VIDEOPLAYBACK_POST_BODY : undefined,
+      redirect: 'manual',
+      headers: headersToSend,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
+  }
+}
+
 async function fetchDirectGooglevideoRange(
   params: URLSearchParams,
   rangeBytes: string | null,
   signal?: AbortSignal
-): Promise<Response | null> {
+): Promise<{ res: Response; method: 'GET' | 'POST' } | null> {
   const host = params.get('host');
   const clientName = params.get('c');
   const expire = params.get('expire');
@@ -245,25 +272,12 @@ async function fetchDirectGooglevideoRange(
   const headersToSend = getGooglevideoHeaders(clientName);
 
   for (let hop = 0; hop < 4; hop++) {
-    const controller = new AbortController();
-    const onAbort = () => controller.abort();
-    if (signal) {
-      if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-      signal.addEventListener('abort', onAbort, { once: true });
-    }
-    const timer = setTimeout(() => controller.abort(), 14_000);
-    let res: Response;
-    try {
-      res = await fetch(targetUrl, {
-        method: 'POST',
-        body: VIDEOPLAYBACK_POST_BODY,
-        redirect: 'manual',
-        headers: headersToSend,
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timer);
-      if (signal) signal.removeEventListener('abort', onAbort);
+    let usedMethod: 'GET' | 'POST' = 'GET';
+    let res = await fetchGooglevideoHop(targetUrl, 'GET', headersToSend, signal);
+    if (res.status === 400 || res.status === 403 || res.status === 405) {
+      res.body?.cancel().catch(() => {});
+      usedMethod = 'POST';
+      res = await fetchGooglevideoHop(targetUrl, 'POST', headersToSend, signal);
     }
 
     const isRedirect =
@@ -289,7 +303,7 @@ async function fetchDirectGooglevideoRange(
     }
 
     if (res.status === 200 || res.status === 206) {
-      return res;
+      return { res, method: usedMethod };
     }
     res.body?.cancel().catch(() => {});
     // If cached redirect expired or failed, clear it and retry once from original host
@@ -345,8 +359,21 @@ function startStreamPrefix(
   STREAM_PREFIX_CACHE.set(cacheKey, entry);
 
   void (async () => {
+    const prefixController = new AbortController();
+    let chunkTimer: ReturnType<typeof setTimeout> | null = null;
+    const totalTimer = setTimeout(() => prefixController.abort(), 12_000);
+    const resetChunkTimer = () => {
+      if (chunkTimer) clearTimeout(chunkTimer);
+      chunkTimer = setTimeout(() => prefixController.abort(), 6_000);
+    };
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
     try {
-      const res = await fetchDirectGooglevideoRange(params, `0-${targetSize - 1}`);
+      const fetched = await fetchDirectGooglevideoRange(
+        params,
+        `0-${targetSize - 1}`,
+        prefixController.signal
+      );
+      const res = fetched?.res;
       if (!res || !res.body) {
         entry.failed = true;
         STREAM_PREFIX_CACHE.delete(cacheKey);
@@ -355,10 +382,12 @@ function startStreamPrefix(
       const ct = res.headers.get('content-type');
       if (ct) entry.contentType = ct;
 
-      const reader = res.body.getReader();
+      reader = res.body.getReader();
+      resetChunkTimer();
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
+        resetChunkTimer();
         if (value && value.byteLength > 0) {
           const space = entry.buf.byteLength - entry.loaded;
           if (space > 0) {
@@ -380,11 +409,14 @@ function startStreamPrefix(
         entry.clen = String(entry.loaded);
       }
     } catch {
+      reader?.cancel().catch(() => {});
       if (entry.loaded === 0) {
         entry.failed = true;
         STREAM_PREFIX_CACHE.delete(cacheKey);
       }
     } finally {
+      clearTimeout(totalTimer);
+      if (chunkTimer) clearTimeout(chunkTimer);
       entry.done = true;
       flushPrefixWaiters(entry, true);
     }
@@ -405,17 +437,34 @@ function waitForPrefixBytes(
     return Promise.reject(new DOMException('Aborted', 'AbortError'));
   }
   return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(maxWaitTimer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
     const waiter = {
       need: neededBytes,
       resolve: () => {
-        if (signal) signal.removeEventListener('abort', onAbort);
+        if (settled) return;
+        settled = true;
+        cleanup();
         resolve();
       },
     };
     const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       entry.waiters = entry.waiters.filter((w) => w !== waiter);
       reject(new DOMException('Aborted', 'AbortError'));
     };
+    const maxWaitTimer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      if (signal) signal.removeEventListener('abort', onAbort);
+      entry.waiters = entry.waiters.filter((w) => w !== waiter);
+      resolve();
+    }, 5_000);
     if (signal) {
       signal.addEventListener('abort', onAbort, { once: true });
     }
@@ -573,13 +622,14 @@ async function handleDirectVideoPlayback(req: NextRequest): Promise<NextResponse
     }
   }
 
-  // 2. Direct single-POST upstream fetch over WARP (skipping Companion's double HEAD+POST loop)
-  const upstreamRes = await fetchDirectGooglevideoRange(
+  // 2. Direct single-hop upstream fetch over WARP (GET-first with POST fallback)
+  const fetched = await fetchDirectGooglevideoRange(
     params,
     requestBytes || null,
     req.signal
   );
-  if (!upstreamRes) return null;
+  if (!fetched) return null;
+  const { res: upstreamRes, method: upstreamMethod } = fetched;
 
   const contentType =
     upstreamRes.headers.get('content-type') ||
@@ -593,7 +643,7 @@ async function handleDirectVideoPlayback(req: NextRequest): Promise<NextResponse
   responseHeaders.set('Access-Control-Allow-Origin', '*');
   responseHeaders.set('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS, HEAD');
   responseHeaders.set('Access-Control-Allow-Headers', '*');
-  responseHeaders.set('x-kv-stream', 'DIRECT-POST');
+  responseHeaders.set('x-kv-stream', `DIRECT-${upstreamMethod}`);
   if (upstreamLen) {
     responseHeaders.set('content-length', upstreamLen);
   }

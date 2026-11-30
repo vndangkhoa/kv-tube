@@ -177,7 +177,7 @@ if (typeof window !== 'undefined') {
 }
 
 let lastMeasuredBandwidthBps = 0;
-const STARTUP_BANDWIDTH_CAP_BPS = 1_600_000;
+const STARTUP_BANDWIDTH_CAP_BPS = 750_000;
 
 function getInitialBandwidthEstimateBps(): number {
   if (lastMeasuredBandwidthBps >= 500_000) {
@@ -403,8 +403,14 @@ export default function MaterialiousPlayer({
   const qualityNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reloadingAfterErrorRef = useRef<boolean>(false);
   const lastProgressTimeRef = useRef<number>(-1);
+  const steadyStateConfiguredRef = useRef<boolean>(false);
+  const lastEndedVideoIdRef = useRef<string>('');
+  const onVideoEndRef = useRef(onVideoEnd);
+  const videoIdRef = useRef(videoId);
   autoplayRef.current = autoplay;
   forcePausedRef.current = forcePaused;
+  onVideoEndRef.current = onVideoEnd;
+  videoIdRef.current = videoId;
 
   useEffect(() => {
     registerMediaElements(videoRef.current, audioRef.current);
@@ -420,6 +426,8 @@ export default function MaterialiousPlayer({
   // video continues (e.g. expand mini -> full) so playback never jumps.
   useEffect(() => {
     userPausedRef.current = false;
+    steadyStateConfiguredRef.current = false;
+    lastEndedVideoIdRef.current = '';
     setAutoplayMutedNotice(false);
     failedTrackIdsRef.current.clear();
     failedHeightsRef.current.clear();
@@ -462,11 +470,14 @@ export default function MaterialiousPlayer({
     if (!compact) setIsQueueExpanded(false);
   }, [compact]);
 
-  // Lazy-populate queue from Invidious recommendations if user opened the drawer without a Watch-page queue
+  // Lazy-populate queue from Invidious recommendations when drawer opens OR when playback reaches the end of the queue
   useEffect(() => {
-    if (!compact || !isQueueExpanded || !videoId || queue.length > 1) return;
+    const isAtLastInQueue = queue.length > 0 && queue[queue.length - 1]?.id === videoId;
+    if (!compact || !videoId) return;
+    if (!isQueueExpanded && !isAtLastInQueue && queue.length > 1) return;
+    if (queue.length > 1 && !isAtLastInQueue) return;
     let cancelled = false;
-    setQueueLoading(true);
+    if (isQueueExpanded) setQueueLoading(true);
     invidious
       .getVideo(videoId)
       .then((info) => {
@@ -503,7 +514,7 @@ export default function MaterialiousPlayer({
     return () => {
       cancelled = true;
     };
-  }, [compact, isQueueExpanded, videoId, queue.length, title, uploader, thumbnail, setQueue]);
+  }, [compact, isQueueExpanded, videoId, queue, title, uploader, thumbnail, setQueue]);
 
   // When the engine is parked offscreen (no full/mini slot active), pause the
   // video so hidden playback stops. This is separate from the internal play/pause
@@ -818,6 +829,9 @@ export default function MaterialiousPlayer({
     triedLatestVersionFallbackRef.current = false;
     playbackStartedRef.current = false;
     isSwitchingQualityRef.current = false;
+    steadyStateConfiguredRef.current = false;
+    lastEndedVideoIdRef.current = '';
+    if (autoplay) userPausedRef.current = false;
     setHasFrozenFrame(false);
     setActiveStreamHeight(0);
     setActiveStreamFps(0);
@@ -978,9 +992,6 @@ export default function MaterialiousPlayer({
         const vid = videoRef.current;
         if (!vid) return;
 
-        // Kick off metadata fetch and Shaka module lookup in parallel at t=0ms
-        // so DASH manifest loading never waits for /api/v1/videos/:id!
-        const videoDataPromise = invidious.getVideo(videoId);
         const shakaModule = await getShakaModule();
         if (isCancelled) return;
 
@@ -1033,10 +1044,10 @@ export default function MaterialiousPlayer({
               },
             },
             streaming: {
-              rebufferingGoal: 0.4,
-              bufferingGoal: 30,
+              rebufferingGoal: 0.25,
+              bufferingGoal: 12,
               bufferBehind: 30,
-              segmentPrefetchLimit: 3,
+              segmentPrefetchLimit: 0,
               stallEnabled: true,
               stallThreshold: 1,
               stallSkip: 0.1,
@@ -1124,8 +1135,9 @@ export default function MaterialiousPlayer({
             }
             setIsBuffering(false);
 
-            // Hydrate captions, audio URL, and full quality list once videoData resolves
-            videoDataPromise
+            // Hydrate captions, audio URL, and full quality list after DASH load so startup bandwidth is never contended
+            invidious
+              .getVideo(videoId)
               .then((vData) => hydrateMetadataAndQualities(vData, player))
               .catch(() => {});
             return;
@@ -1134,8 +1146,8 @@ export default function MaterialiousPlayer({
           }
         }
 
-        // Fallback path: wait for videoData if fast-path DASH did not succeed
-        const videoData: any = await videoDataPromise;
+        // Fallback path: fetch videoData if fast-path DASH did not succeed
+        const videoData: any = await invidious.getVideo(videoId);
         if (isCancelled) return;
         hydrateMetadataAndQualities(videoData, shakaPlayerRef.current);
 
@@ -1310,7 +1322,7 @@ export default function MaterialiousPlayer({
 
       // Proactive Bandwidth-Based Resolution Upscaling (ABR) & Active Resolution Telemetry
       const now = Date.now();
-      if (shakaPlayerRef.current && now - lastAbrCheckTimeRef.current > 2200) {
+      if (shakaPlayerRef.current && now - lastAbrCheckTimeRef.current > 1800) {
         lastAbrCheckTimeRef.current = now;
         const player = shakaPlayerRef.current;
         syncActiveShakaStats(player);
@@ -1326,7 +1338,7 @@ export default function MaterialiousPlayer({
             const tracks = player.getVariantTracks?.() || [];
             const activeTrack = tracks.find((t: any) => t.active);
 
-            if (estimatedBw > 0 && video.currentTime >= 1.5 && bufferedAhead >= 4.0 && tracks.length > 1) {
+            if (estimatedBw > 0 && video.currentTime >= 1.2 && bufferedAhead >= 2.5 && tracks.length > 1) {
               const bestAffordable = findBestShakaVariantTrack(
                 tracks,
                 4320,
@@ -1417,6 +1429,18 @@ export default function MaterialiousPlayer({
     const onPlaying = () => {
       playbackStartedRef.current = true;
       isSwitchingQualityRef.current = false;
+      if (!steadyStateConfiguredRef.current && shakaPlayerRef.current) {
+        steadyStateConfiguredRef.current = true;
+        try {
+          shakaPlayerRef.current.configure({
+            streaming: {
+              rebufferingGoal: 0.8,
+              bufferingGoal: 30,
+              segmentPrefetchLimit: 2,
+            },
+          });
+        } catch {}
+      }
       if (video.readyState >= 3) {
         clearStallWatchdog();
       }
@@ -1443,13 +1467,30 @@ export default function MaterialiousPlayer({
       }
     };
 
+    const triggerVideoEnd = () => {
+      const curId = videoIdRef.current;
+      if (curId && lastEndedVideoIdRef.current === curId) return;
+      if (curId) lastEndedVideoIdRef.current = curId;
+      onVideoEndRef.current?.();
+    };
+
     const onEnded = () => {
       if (isLooping) {
         video.currentTime = 0;
         if (needsSeparateAudio && audio) audio.currentTime = 0;
         video.play().catch(() => {});
-      } else if (onVideoEnd) {
-        onVideoEnd();
+      } else {
+        triggerVideoEnd();
+      }
+    };
+
+    const onAudioEnded = () => {
+      if (!audio || !(bgAudioOnlyRef.current || needsSeparateAudio)) return;
+      if (isLooping) {
+        audio.currentTime = 0;
+        audio.play().catch(() => {});
+      } else {
+        triggerVideoEnd();
       }
     };
 
@@ -1497,6 +1538,7 @@ export default function MaterialiousPlayer({
       audio.addEventListener('timeupdate', onAudioTimeUpdate);
       audio.addEventListener('play', onAudioPlay);
       audio.addEventListener('pause', onAudioPause);
+      audio.addEventListener('ended', onAudioEnded);
     }
 
     return () => {
@@ -1514,9 +1556,10 @@ export default function MaterialiousPlayer({
         audio.removeEventListener('timeupdate', onAudioTimeUpdate);
         audio.removeEventListener('play', onAudioPlay);
         audio.removeEventListener('pause', onAudioPause);
+        audio.removeEventListener('ended', onAudioEnded);
       }
     };
-  }, [sponsorSegments, lastSkippedSegment, isLooping, onVideoEnd, needsSeparateAudio]);
+  }, [sponsorSegments, lastSkippedSegment, isLooping, needsSeparateAudio]);
 
   // 5. Controls Auto-Hide
   const resetControlsTimer = useCallback((delay: number = 2500) => {

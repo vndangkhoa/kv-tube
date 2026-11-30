@@ -33,11 +33,13 @@ interface PlayerContextType {
   playNonce: number;
   loopMode: boolean;
   setLoopMode: React.Dispatch<React.SetStateAction<boolean>>;
+  autoplayNext: boolean;
+  setAutoplayNext: React.Dispatch<React.SetStateAction<boolean>>;
   queue: PlayingVideoInfo[];
   queueTitle: string;
   setQueue: (items: PlayingVideoInfo[], title?: string) => void;
   playFromQueue: (video: PlayingVideoInfo) => void;
-  playNextInQueue: () => void;
+  playNextInQueue: (isAutoAdvance?: boolean) => void;
   playPrevInQueue: () => void;
   watchHandlersRef: React.MutableRefObject<WatchHandlers>;
   setPlayingVideo: (video: PlayingVideoInfo | null) => void;
@@ -66,12 +68,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [isNavigatingToWatch, setIsNavigatingToWatch] = useState(false);
   const [playNonce, setPlayNonce] = useState(0);
   const [loopMode, setLoopMode] = useState(false);
+  const [autoplayNext, setAutoplayNext] = useState(true);
   const [queue, setQueueState] = useState<PlayingVideoInfo[]>([]);
   const [queueTitle, setQueueTitle] = useState('');
   const watchHandlersRef = useRef<WatchHandlers>({});
   const queueRef = useRef<PlayingVideoInfo[]>([]);
   const currentVideoRef = useRef<PlayingVideoInfo | null>(null);
   const loopModeRef = useRef(false);
+  const autoplayNextRef = useRef(true);
   const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mediaElementsRef = useRef<{ video: HTMLVideoElement | null; audio: HTMLAudioElement | null }>({
     video: null,
@@ -79,6 +83,22 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   });
   currentVideoRef.current = currentVideo;
   loopModeRef.current = loopMode;
+  autoplayNextRef.current = autoplayNext;
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('kv_autoplay_next');
+      if (saved === 'false') {
+        setAutoplayNext(false);
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('kv_autoplay_next', autoplayNext ? 'true' : 'false');
+    } catch {}
+  }, [autoplayNext]);
 
   // Show miniplayer when there is a current video AND we are not on /watch or /shorts AND user hasn't dismissed it
   const isMiniPlayerOpen =
@@ -133,13 +153,20 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setQueueTitle(title);
   }, []);
 
+  const requestPlay = useCallback(() => {
+    setIsDismissed(false);
+    setIsPlaying(true);
+    setPlayNonce((n) => n + 1);
+  }, []);
+
   const playFromQueue = useCallback((video: PlayingVideoInfo) => {
     if (!video?.id) return;
     setPlayingVideo(video);
-    setIsPlaying(true);
-  }, [setPlayingVideo]);
+    requestPlay();
+  }, [setPlayingVideo, requestPlay]);
 
-  const playNextInQueue = useCallback(() => {
+  const playNextInQueue = useCallback((isAutoAdvance = false) => {
+    if (isAutoAdvance && !autoplayNextRef.current) return;
     const list = queueRef.current;
     if (list.length === 0) return;
     const curId = currentVideoRef.current?.id;
@@ -199,12 +226,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const requestPlay = useCallback(() => {
-    setIsDismissed(false);
-    setIsPlaying(true);
-    setPlayNonce((n) => n + 1);
-  }, []);
-
   const beginWatchNavigation = useCallback(() => {
     setIsNavigatingToWatch(true);
     if (navTimerRef.current) {
@@ -229,6 +250,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         playNonce,
         loopMode,
         setLoopMode,
+        autoplayNext,
+        setAutoplayNext,
         queue,
         queueTitle,
         setQueue,

@@ -107,6 +107,16 @@ function mixArrFilter(mix: VideoData[], videoId: string, related: VideoData[]): 
         );
 }
 
+function pickNextRelated(list: VideoData[], currentId: string, playedIds: string[]): VideoData | null {
+    if (!Array.isArray(list) || list.length === 0) return null;
+    const playedSet = new Set(playedIds);
+    return (
+        list.find((v) => v?.id && v.id !== currentId && !playedSet.has(v.id)) ||
+        list.find((v) => v?.id && v.id !== currentId) ||
+        null
+    );
+}
+
 import { fetchDislikes, RYDData } from '../services/ryd';
 import { useTheme } from '../context/ThemeContext';
 import {
@@ -172,6 +182,8 @@ function VideoInfo({
     hasNext,
     loopMode,
     onToggleLoop,
+    autoplayNext,
+    onToggleAutoplayNext,
     wideMode,
     onToggleWide,
     onStartMix,
@@ -188,6 +200,8 @@ function VideoInfo({
     hasNext?: boolean;
     loopMode?: boolean;
     onToggleLoop?: () => void;
+    autoplayNext?: boolean;
+    onToggleAutoplayNext?: () => void;
     wideMode?: boolean;
     onToggleWide?: () => void;
     onStartMix?: () => void;
@@ -626,6 +640,29 @@ function VideoInfo({
                                 padding: '6px 0',
                                 overflow: 'hidden',
                             }}>
+                                {onToggleAutoplayNext && (
+                                    <button
+                                        onClick={() => { onToggleAutoplayNext(); setShowMoreMenu(false); }}
+                                        style={{
+                                            width: '100%',
+                                            padding: '10px 16px',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: '12px',
+                                            background: 'none',
+                                            border: 'none',
+                                            color: 'var(--yt-text-primary)',
+                                            fontSize: '14px',
+                                            cursor: 'pointer',
+                                            textAlign: 'left',
+                                        }}
+                                        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--yt-hover)')}
+                                        onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                                    >
+                                        <IoPlaySkipForward size={18} color={autoplayNext ? 'var(--yt-blue)' : undefined} />
+                                        <span>{autoplayNext ? 'Autoplay Next: On' : 'Autoplay Next: Off'}</span>
+                                    </button>
+                                )}
                                 {onToggleLoop && (
                                     <button
                                         onClick={() => { onToggleLoop(); setShowMoreMenu(false); }}
@@ -1377,8 +1414,22 @@ export default function ClientWatchPage() {
     const videoId = activeVideoId || paramVideoId;
     const playlistId = searchParams.get('list');
     const chipBarRef = useRef<HTMLDivElement>(null);
-    const { currentVideo, setPlayingVideo, setIsPlaying, loopMode, setLoopMode, watchHandlersRef, setQueue } = usePlayer();
+    const {
+        currentVideo,
+        setPlayingVideo,
+        requestPlay,
+        loopMode,
+        setLoopMode,
+        autoplayNext,
+        setAutoplayNext,
+        watchHandlersRef,
+        setQueue,
+    } = usePlayer();
     const [videoInfo, setVideoInfo] = useState<any>(null);
+    const videoInfoRef = useRef<any>(null);
+    videoInfoRef.current = videoInfo;
+    const playedIdsRef = useRef<string[]>([]);
+    const prevHistoryRef = useRef<VideoData[]>([]);
     const [relatedVideos, setRelatedVideos] = useState<VideoData[]>([]);
     const [mixPlaylist, setMixPlaylist] = useState<VideoData[]>([]);
     const [mixTitle, setMixTitle] = useState<string>('');
@@ -1552,7 +1603,6 @@ export default function ClientWatchPage() {
                         thumbnail: video.thumbnail || '',
                         duration: video.duration || '',
                     });
-                    setIsPlaying(true);
                     addToHistory({
                         videoId: videoId,
                         title: video.title || 'Untitled Video',
@@ -1601,9 +1651,13 @@ export default function ClientWatchPage() {
                 }
                 setRelatedVideos(uniqueRelated);
 
-                // Gently prefetch the #1 Up Next video in the background once playback settles
-                if (uniqueRelated[0]?.id) {
-                    setTimeout(() => invidious.prefetchVideo(uniqueRelated[0].id), 1200);
+                // Gently prefetch the next unplayed Up Next video once playback settles
+                const nextUp = pickNextRelated(uniqueRelated, videoId, playedIdsRef.current);
+                if (nextUp?.id) {
+                    setTimeout(
+                        () => invidious.prefetchVideo(nextUp.id, { priority: 'low', includeDetails: false }),
+                        1800
+                    );
                 }
 
                 if (isAlreadyInMix) {
@@ -1714,7 +1768,21 @@ export default function ClientWatchPage() {
         }
     }, [videoId, playlistId, videoInfo, currentVideo?.title, currentVideo?.uploader, currentVideo?.thumbnail, currentVideo?.duration, mixPlaylist, mixTitle, relatedVideos, setQueue]);
 
-    const handleVideoSelect = useCallback((videoOrIndex: VideoData | number, maybeIndex?: number) => {
+    useEffect(() => {
+        if (!videoId) return;
+        const next = playedIdsRef.current.filter((id) => id !== videoId);
+        next.push(videoId);
+        if (next.length > 30) next.shift();
+        playedIdsRef.current = next;
+    }, [videoId]);
+
+    useEffect(() => {
+        return () => {
+            watchHandlersRef.current = {};
+        };
+    }, [watchHandlersRef]);
+
+    const handleVideoSelect = useCallback((videoOrIndex: VideoData | number, maybeIndex?: number, pushToPrev = true) => {
         let selectedVideo: VideoData | undefined;
         let selectedIndex = typeof maybeIndex === 'number' ? maybeIndex : -1;
 
@@ -1729,6 +1797,15 @@ export default function ClientWatchPage() {
         if (!selectedVideo?.id) return;
         const newId = selectedVideo.id;
 
+        if (pushToPrev && mixPlaylist.length === 0 && videoInfoRef.current?.id && videoInfoRef.current.id !== newId) {
+            prevHistoryRef.current.push(videoInfoRef.current);
+            if (prevHistoryRef.current.length > 30) {
+                prevHistoryRef.current.shift();
+            }
+        }
+
+        invidious.prefetchVideo(newId, { priority: 'high', includeDetails: false });
+
         // 1. Instantly update the player in PlayerContext with card metadata (0ms latency!)
         setPlayingVideo({
             id: newId,
@@ -1737,42 +1814,40 @@ export default function ClientWatchPage() {
             thumbnail: selectedVideo.thumbnail || getThumbnailCascade(newId, 1),
             duration: selectedVideo.duration || '',
         });
-        setIsPlaying(true);
+        requestPlay();
 
         // 2. Instantly update optimistic video metadata on the watch page
         setVideoInfo(selectedVideo);
         setActiveVideoId(newId);
-        if (selectedIndex >= 0) {
+        if (mixPlaylist.length > 0 && selectedIndex >= 0) {
             setCurrentIndex(selectedIndex);
         }
 
         // 3. Shallow URL update with history state - 0ms router latency, no server RSC roundtrip
         const activeList = playlistId || (mixPlaylist.length > 0 ? (searchParams.get('list') || `RD${newId}`) : '');
-        const newUrl = `/watch?v=${newId}${selectedIndex >= 0 ? `&idx=${selectedIndex}` : ''}${activeList ? `&list=${activeList}` : ''}`;
+        const newUrl = `/watch?v=${newId}${mixPlaylist.length > 0 && selectedIndex >= 0 ? `&idx=${selectedIndex}` : ''}${activeList ? `&list=${activeList}` : ''}`;
         window.history.pushState({ videoId: newId }, '', newUrl);
 
         // 4. Scroll smoothly to top
         window.scrollTo({ top: 0, behavior: 'smooth' });
-    }, [mixPlaylist, relatedVideos, playlistId, searchParams, setPlayingVideo, setIsPlaying]);
+    }, [mixPlaylist, relatedVideos, playlistId, searchParams, setPlayingVideo, requestPlay]);
 
     const handlePrevious = useCallback(() => {
         if (mixPlaylist.length > 0) {
             if (currentIndex > 0) {
                 const prevVideo = mixPlaylist[currentIndex - 1];
                 if (prevVideo) {
-                    handleVideoSelect(prevVideo, currentIndex - 1);
+                    handleVideoSelect(prevVideo, currentIndex - 1, false);
                 }
             }
             return;
         }
 
-        if (currentIndex > 0) {
-            const prevVideo = relatedVideos[currentIndex - 1];
-            if (prevVideo) {
-                handleVideoSelect(prevVideo, currentIndex - 1);
-            }
+        const prevVideo = prevHistoryRef.current.pop();
+        if (prevVideo?.id) {
+            handleVideoSelect(prevVideo, -1, false);
         }
-    }, [currentIndex, mixPlaylist, relatedVideos, handleVideoSelect]);
+    }, [currentIndex, mixPlaylist, handleVideoSelect]);
 
     const handleNext = useCallback(() => {
         if (mixPlaylist.length > 0) {
@@ -1795,13 +1870,11 @@ export default function ClientWatchPage() {
             return;
         }
 
-        if (currentIndex < relatedVideos.length - 1) {
-            const nextVideo = relatedVideos[currentIndex + 1];
-            if (nextVideo) {
-                handleVideoSelect(nextVideo, currentIndex + 1);
-            }
+        const nextVideo = pickNextRelated(relatedVideos, videoId || '', playedIdsRef.current);
+        if (nextVideo) {
+            handleVideoSelect(nextVideo);
         }
-    }, [currentIndex, mixPlaylist, relatedVideos, isShuffle, isMixLoop, loopMode, handleVideoSelect]);
+    }, [currentIndex, mixPlaylist, relatedVideos, videoId, isShuffle, isMixLoop, loopMode, handleVideoSelect]);
 
     const handleVideoEnd = useCallback(() => {
         if (loopMode && mixPlaylist.length === 0) {
@@ -1811,10 +1884,11 @@ export default function ClientWatchPage() {
             handleNext();
             return;
         }
-        if (currentIndex < relatedVideos.length - 1) {
-            handleNext();
+        if (!autoplayNext) {
+            return;
         }
-    }, [loopMode, mixPlaylist.length, currentIndex, handleNext, relatedVideos.length]);
+        handleNext();
+    }, [loopMode, mixPlaylist.length, autoplayNext, handleNext]);
 
     watchHandlersRef.current = {
         onNext: handleNext,
@@ -1895,10 +1969,16 @@ export default function ClientWatchPage() {
                             onOpenDownload={() => setShowDownload(true)}
                             onPrevious={handlePrevious}
                             onNext={handleNext}
-                            hasPrevious={currentIndex > 0}
-                            hasNext={currentIndex < (mixPlaylist.length > 0 ? mixPlaylist.length - 1 : relatedVideos.length - 1)}
+                            hasPrevious={mixPlaylist.length > 0 ? currentIndex > 0 : prevHistoryRef.current.length > 0}
+                            hasNext={
+                                mixPlaylist.length > 0
+                                    ? currentIndex < mixPlaylist.length - 1 || isMixLoop || loopMode
+                                    : relatedVideos.some((v) => v.id && v.id !== videoId)
+                            }
                             loopMode={loopMode}
                             onToggleLoop={() => setLoopMode(!loopMode)}
+                            autoplayNext={autoplayNext}
+                            onToggleAutoplayNext={() => setAutoplayNext((prev) => !prev)}
                             wideMode={wideMode}
                             onToggleWide={() => setWideMode(!wideMode)}
                             onStartMix={handleStartMix}

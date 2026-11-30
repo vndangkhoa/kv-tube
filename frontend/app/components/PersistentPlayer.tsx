@@ -178,12 +178,12 @@ export default function PersistentPlayer() {
           onVideoEnd={() =>
             watchHandlersRef.current.onVideoEnd
               ? watchHandlersRef.current.onVideoEnd()
-              : playNextInQueue()
+              : playNextInQueue(true)
           }
           onNext={() =>
             watchHandlersRef.current.onNext
               ? watchHandlersRef.current.onNext()
-              : playNextInQueue()
+              : playNextInQueue(false)
           }
           onPrev={() =>
             watchHandlersRef.current.onPrev

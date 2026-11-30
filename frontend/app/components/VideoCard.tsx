@@ -113,7 +113,7 @@ function VideoCard({
       }
       setIsNavigating(true);
       if (video.id) {
-        invidious.prefetchVideo(video.id, { priority: 'high', includeDetails: true });
+        invidious.prefetchVideo(video.id, { priority: 'high', includeDetails: false });
         primePlayback();
         beginWatchNavigation();
         setPlayingVideo({
@@ -156,7 +156,7 @@ function VideoCard({
 
   const handleCardPointerDown = useCallback(() => {
     if (video.id) {
-      invidious.prefetchVideo(video.id, { priority: 'high', includeDetails: true });
+      invidious.prefetchVideo(video.id, { priority: 'high', includeDetails: false });
     }
   }, [video.id]);
 
