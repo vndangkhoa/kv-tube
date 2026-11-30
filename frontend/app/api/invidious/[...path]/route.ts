@@ -84,7 +84,7 @@ let invidiousSearchDegradedUntil = 0;
 
 // Direct videoplayback 302 redirect cache + streaming initial prefix cache (Init + sidx + Segment #1)
 const VIDEOPLAYBACK_REDIRECT_CACHE = new Map<string, { url: string; expiry: number }>();
-const AUDIO_PREFIX_BYTES = 163_840; // 160 KB
+const AUDIO_PREFIX_BYTES = 212_992; // 208 KB (init + sidx + seg1 even on 1-3h mixes)
 const VIDEO_PREFIX_BYTES = 524_288; // 512 KB
 const HIGH_BITRATE_INIT_PREFIX_BYTES = 16_384; // 16 KB (init + sidx only for 1440p/4K)
 const PREFIX_CACHE_TTL_MS = 3 * 60 * 1000;
@@ -580,7 +580,8 @@ async function handleDirectVideoPlayback(req: NextRequest): Promise<NextResponse
   const clenNum = parseInt(params.get('clen') || '0', 10);
   const durNum = parseFloat(params.get('dur') || '0');
   const estBps = clenNum > 0 && durNum > 0 ? (clenNum * 8) / durNum : 0;
-  const isHighBitrateVideo = !isAudio && (estBps > 3_500_000 || clenNum > 60_000_000);
+  const isHighBitrateVideo =
+    !isAudio && (durNum > 0 ? estBps > 3_500_000 : clenNum > 60_000_000);
   const prefixBytes = isAudio
     ? AUDIO_PREFIX_BYTES
     : isHighBitrateVideo
@@ -600,7 +601,7 @@ async function handleDirectVideoPlayback(req: NextRequest): Promise<NextResponse
     end < prefixBytes
   ) {
     let entry = getPrefixCache(cacheKey);
-    if (!entry && start === 0 && end <= 8192) {
+    if (!entry && start === 0 && end <= 32_768) {
       entry = startStreamPrefix(params, prefixBytes);
     }
     if (entry && !entry.failed) {

@@ -272,6 +272,7 @@ fun WatchScreen(
                         sharedPlayer = viewModel.playbackManagerRef.player,
                         isFullscreen = true,
                         onFullscreenToggle = { isFullscreen = false },
+                        onStall = { viewModel.onBufferingStall() },
                         onError = { viewModel.fallbackToIframe() },
                         onEnterPip = pipAction,
                         onBackClick = { isFullscreen = false },
@@ -299,6 +300,7 @@ fun WatchScreen(
                             sharedPlayer = viewModel.playbackManagerRef.player,
                             isFullscreen = false,
                             onFullscreenToggle = { isFullscreen = true },
+                            onStall = { viewModel.onBufferingStall() },
                             onError = { viewModel.fallbackToIframe() },
                             onEnterPip = pipAction,
                             onTheaterToggle = if (canToggleTheater) {

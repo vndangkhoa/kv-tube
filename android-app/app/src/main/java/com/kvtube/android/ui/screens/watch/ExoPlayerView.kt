@@ -90,7 +90,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val TAG = "ExoPlayerView"
-private const val STALL_TIMEOUT_MS = 20_000L
+private const val STALL_TIMEOUT_MS = 8_000L
 private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
 @Composable
@@ -114,6 +114,8 @@ fun ExoPlayerView(
     fillAvailableSpace: Boolean = false,
     hideOverlayControls: Boolean = false,
     onBackClick: (() -> Unit)? = null,
+    /** Invoked on 8s buffering stall; returns true if handled without surfacing error overlay. */
+    onStall: (() -> Boolean)? = null,
     /** Invoked when playback fails (lets the caller switch to the iframe fallback). */
     onError: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -186,6 +188,13 @@ fun ExoPlayerView(
     var errorMessage by remember { mutableStateOf("") }
     var resizeMode by remember { mutableStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var showQualityMenu by remember { mutableStateOf(false) }
+    var stallEpoch by remember { mutableStateOf(0) }
+
+    LaunchedEffect(videoUrl) {
+        hasError = false
+        errorMessage = ""
+        stallEpoch = 0
+    }
 
     // Double tap gesture ripple states
     var doubleTapSide by remember { mutableStateOf<String?>(null) } // "left" or "right"
@@ -246,11 +255,12 @@ fun ExoPlayerView(
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
                 isEnded = state == Player.STATE_ENDED
-                // A recovered stream (e.g. DASH → progressive fallback) must
-                // dismiss the stale error overlay on its own.
-                if (state == Player.STATE_READY && hasError) {
-                    hasError = false
-                    errorMessage = ""
+                if (state == Player.STATE_READY) {
+                    duration = exoPlayer.duration.coerceAtLeast(1L)
+                    if (hasError) {
+                        hasError = false
+                        errorMessage = ""
+                    }
                 }
             }
 
@@ -274,16 +284,20 @@ fun ExoPlayerView(
     // request but never delivers bytes) used to hang forever with only the
     // clock visible. After STALL_TIMEOUT_MS without leaving BUFFERING, fail
     // over (DASH → progressive) or surface the retry overlay.
-    var stallEpoch by remember { mutableStateOf(0) }
     LaunchedEffect(isBuffering, stallEpoch) {
         if (!isBuffering) return@LaunchedEffect
         kotlinx.coroutines.delay(STALL_TIMEOUT_MS)
         if (exoPlayer.playbackState == Player.STATE_BUFFERING && !hasError) {
-            Log.w(TAG, "Playback stalled in BUFFERING for ${STALL_TIMEOUT_MS}ms — failing over")
-            hasError = true
-            errorMessage = "The server is not delivering video. Tap retry."
+            val handled = onStall?.invoke() == true
             stallEpoch++
-            onError?.invoke()
+            if (handled) {
+                Log.w(TAG, "Playback stalled in BUFFERING for ${STALL_TIMEOUT_MS}ms — stepping down / falling back")
+            } else {
+                Log.w(TAG, "Playback stalled in BUFFERING for ${STALL_TIMEOUT_MS}ms — failing over")
+                hasError = true
+                errorMessage = "The server is not delivering video. Tap retry."
+                onError?.invoke()
+            }
         }
     }
 
@@ -323,6 +337,7 @@ fun ExoPlayerView(
                     this.resizeMode = resizeMode
                     setShowNextButton(false)
                     setShowPreviousButton(false)
+                    keepScreenOn = isPlaying || isBuffering
                 }
             },
             update = { view ->
@@ -330,8 +345,12 @@ fun ExoPlayerView(
                     view.player = exoPlayer
                 }
                 view.resizeMode = resizeMode
+                view.keepScreenOn = isPlaying || isBuffering
             },
-            onRelease = { view -> view.player = null },
+            onRelease = { view ->
+                view.keepScreenOn = false
+                view.player = null
+            },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -595,7 +614,14 @@ fun ExoPlayerView(
                                         exoPlayer.play()
                                         isEnded = false
                                     } else {
-                                        if (isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                        if (isPlaying) {
+                                            exoPlayer.pause()
+                                        } else {
+                                            if (exoPlayer.playbackState == Player.STATE_IDLE) {
+                                                exoPlayer.prepare()
+                                            }
+                                            exoPlayer.play()
+                                        }
                                     }
                                 },
                             contentAlignment = Alignment.Center

@@ -93,4 +93,16 @@ object QualityTiers {
             ?: return chosen to null
         return combinedFallback to null
     }
+
+    /** Single muxed (video+audio) stream fallback without MergingMediaSource. */
+    fun resolveMuxedFallback(info: PlaybackInfo?): Pair<PlaybackFormat, String?>? {
+        info ?: return null
+        val muxed = info.videoFormats
+            .filter { it.url.isNotBlank() && it.height > 0 && it.hasAudio }
+            .sortedByDescending { it.height }
+        val chosen = muxed.firstOrNull { it.height <= AUTO_PROGRESSIVE_CAP }
+            ?: muxed.firstOrNull()
+            ?: return null
+        return chosen to null
+    }
 }

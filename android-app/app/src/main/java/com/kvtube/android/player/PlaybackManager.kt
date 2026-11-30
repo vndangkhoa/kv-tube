@@ -111,7 +111,7 @@ class PlaybackManager @Inject constructor(
         // on a small rung (fast first frame) and ramps up as real throughput is
         // measured, instead of opening a 1080p/AV1 segment on an unknown link.
         builder.setInitialBitrateEstimate(
-            if (saved >= 500_000L) saved.coerceAtMost(80_000_000L) else 3_000_000L
+            if (saved >= 500_000L) saved.coerceAtMost(750_000L) else 750_000L
         )
         builder.build()
     }
@@ -145,6 +145,7 @@ class PlaybackManager @Inject constructor(
 
     @Volatile var isDashActive: Boolean = false
         private set
+    @Volatile private var startupCapActive: Boolean = false
     private var currentTier: QualityTier = QualityTier.AUTO
 
     /**
@@ -154,7 +155,21 @@ class PlaybackManager @Inject constructor(
      */
     fun setQualityTier(tier: QualityTier) {
         currentTier = tier
+        startupCapActive = false
         applyTier(trackSelector, tier)
+    }
+
+    /** Steps stalled DASH playback down to a universally hardware-decoded 360p H.264 track. */
+    fun stepDownForStall() {
+        startupCapActive = false
+        val b = trackSelector.buildUponParameters()
+            .setAllowVideoMixedMimeTypeAdaptiveness(false)
+            .setExceedVideoConstraintsIfNecessary(true)
+            .setMaxVideoSize(Int.MAX_VALUE, 360)
+            .setMaxVideoBitrate(Int.MAX_VALUE)
+            .setForceHighestSupportedBitrate(false)
+            .setPreferredVideoMimeTypes(MimeTypes.VIDEO_H264)
+        trackSelector.setParameters(b)
     }
 
     private fun applyTier(selector: DefaultTrackSelector, tier: QualityTier) {
@@ -162,6 +177,7 @@ class PlaybackManager @Inject constructor(
             .setAllowVideoMixedMimeTypeAdaptiveness(false)
             .setExceedVideoConstraintsIfNecessary(true)
             .clearVideoSizeConstraints()
+            .setMaxVideoBitrate(Int.MAX_VALUE)
             .setForceHighestSupportedBitrate(false)
         when (tier) {
             QualityTier.AUTO -> b.setPreferredVideoMimeTypes(*preferredMimes(allowAv1 = true))
@@ -240,6 +256,10 @@ class PlaybackManager @Inject constructor(
                         val ms = android.os.SystemClock.elapsedRealtime() - lastSwitchAt
                         Log.w(TAG, "first frame ${ms}ms after source set (h=${_activeHeight.value})")
                         logToFile(TAG, "first frame ${ms}ms after source set (h=${_activeHeight.value})")
+                        if (startupCapActive) {
+                            startupCapActive = false
+                            applyTier(this@PlaybackManager.trackSelector, currentTier)
+                        }
                     }
                 })
                 addAnalyticsListener(object : AnalyticsListener {
@@ -254,7 +274,7 @@ class PlaybackManager @Inject constructor(
                         val now = android.os.SystemClock.elapsedRealtime()
                         if (now - lastBandwidthPersistAt >= BANDWIDTH_PERSIST_INTERVAL_MS) {
                             lastBandwidthPersistAt = now
-                            prefs.edit().putLong(PREF_BANDWIDTH_BPS, bitrateEstimate).apply()
+                            prefs.edit().putLong(PREF_BANDWIDTH_BPS, bitrateEstimate.coerceAtMost(8_000_000L)).apply()
                         }
                     }
                 })
@@ -358,6 +378,20 @@ class PlaybackManager @Inject constructor(
             loadedKey = key
             isDashActive = true
             _activeHeight.value = 0
+            if (currentTier == QualityTier.AUTO) {
+                startupCapActive = true
+                trackSelector.setParameters(
+                    trackSelector.buildUponParameters()
+                        .setAllowVideoMixedMimeTypeAdaptiveness(false)
+                        .setExceedVideoConstraintsIfNecessary(true)
+                        .setMaxVideoSize(Int.MAX_VALUE, 480)
+                        .setMaxVideoBitrate(850_000)
+                        .setForceHighestSupportedBitrate(false)
+                        .setPreferredVideoMimeTypes(*preferredMimes(allowAv1 = true))
+                )
+            } else {
+                startupCapActive = false
+            }
             lastSwitchAt = android.os.SystemClock.elapsedRealtime()
             logToFile(TAG, "playDash($videoId) manifest host=${Uri.parse(manifestUrl).host} tier=$currentTier")
             player.setMediaSource(source)
@@ -475,7 +509,14 @@ class PlaybackManager @Inject constructor(
         loadedKey?.endsWith("|$videoUrl") == true && player.mediaItemCount > 0
 
     fun togglePlayPause() {
-        if (player.isPlaying) player.pause() else player.play()
+        if (player.isPlaying) {
+            player.pause()
+        } else {
+            if (player.playbackState == androidx.media3.common.Player.STATE_IDLE) {
+                player.prepare()
+            }
+            player.play()
+        }
     }
 
     fun pause() = player.pause()

@@ -198,8 +198,26 @@ private fun LocalExoPlayerView(
         }
     }
 
+    var isPlaying by remember(exoPlayer) {
+        mutableStateOf(exoPlayer.isPlaying || exoPlayer.playWhenReady)
+    }
+
     DisposableEffect(exoPlayer) {
-        onDispose { exoPlayer.release() }
+        val listener = object : androidx.media3.common.Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                isPlaying = exoPlayer.isPlaying ||
+                    (playbackState == androidx.media3.common.Player.STATE_BUFFERING && exoPlayer.playWhenReady)
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+        }
     }
 
     Box(
@@ -216,10 +234,17 @@ private fun LocalExoPlayerView(
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     setShowNextButton(false)
                     setShowPreviousButton(false)
+                    keepScreenOn = isPlaying
                 }
             },
-            update = { view -> view.player = exoPlayer },
-            onRelease = { view -> view.player = null },
+            update = { view ->
+                view.player = exoPlayer
+                view.keepScreenOn = isPlaying
+            },
+            onRelease = { view ->
+                view.keepScreenOn = false
+                view.player = null
+            },
             modifier = Modifier.fillMaxSize()
         )
 

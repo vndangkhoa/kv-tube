@@ -89,6 +89,7 @@ class WatchViewModel @Inject constructor(
 
     /** True while the adaptive DASH stream (ExoPlayer ABR) is the active source. */
     private var dashActive = false
+    private var steppedDownOnStall = false
     private var progressiveFallbackStarted = false
     private var hasAuthoritativeRelated = false
     private var cachedPlaybackInfo: PlaybackInfo? = null
@@ -201,6 +202,22 @@ class WatchViewModel @Inject constructor(
         )
     }
 
+    /** Handles buffering stall: steps down to 360p H.264 first, then progressive MP4 fallback. */
+    fun onBufferingStall(): Boolean {
+        if (dashActive && !steppedDownOnStall) {
+            steppedDownOnStall = true
+            logToFile(TAG, "DASH buffering stall for $videoId — stepping down to 360p H.264")
+            playbackManager.stepDownForStall()
+            return true
+        }
+        if (dashActive && !progressiveFallbackStarted) {
+            logToFile(TAG, "DASH still stalled for $videoId — falling back to progressive stream")
+            startProgressiveFallback()
+            return true
+        }
+        return false
+    }
+
     /** Called when ExoPlayer fails mid-playback. Strict Invidious-only: no
      *  iframe fallback — surface the failure and let the user retry. */
     fun fallbackToIframe() {
@@ -304,37 +321,39 @@ class WatchViewModel @Inject constructor(
 
     private fun loadVideo() {
         hasAuthoritativeRelated = false
+        steppedDownOnStall = false
         viewModelScope.launch {
-            loadComments()
-            launch {
-                val cached = _uiState.value.video?.takeIf { it.title.isNotBlank() }
-                if (cached != null) {
-                    runCatching {
-                        historyRepository.record(
-                            videoId = videoId,
-                            title = cached.title,
-                            thumbnail = cached.thumbnail,
-                            uploader = cached.displayChannelTitle,
-                            channelId = cached.displayChannelId,
-                            duration = cached.duration
-                        )
-                    }
-                } else {
-                    runCatching { historyRepository.record(videoId = videoId) }
-                }
-            }
-
-            // Single coalesced /videos/{id} request for metadata + related + formats
-            val bundleDeferred = async { loadVideoBundle() }
-            launch { loadRelatedVideos(bundleDeferred) }
-
             try {
                 _uiState.value = _uiState.value.copy(isLoading = false, error = null)
 
-                // 1. FAST PATH: adaptive DASH straight from the manifest. No
-                // waiting for /videos/{id}: the player starts loading segments
-                // immediately while the single bundle populates metadata & related.
-                if (tryStartDash()) {
+                // 1. FAST PATH FIRST: start adaptive DASH before firing metadata/comments
+                // so /api/v1/videos and comments never contend with Segment #1 over WARP.
+                val dashStarted = tryStartDash()
+
+                loadComments()
+                launch {
+                    val cached = _uiState.value.video?.takeIf { it.title.isNotBlank() }
+                    if (cached != null) {
+                        runCatching {
+                            historyRepository.record(
+                                videoId = videoId,
+                                title = cached.title,
+                                thumbnail = cached.thumbnail,
+                                uploader = cached.displayChannelTitle,
+                                channelId = cached.displayChannelId,
+                                duration = cached.duration
+                            )
+                        }
+                    } else {
+                        runCatching { historyRepository.record(videoId = videoId) }
+                    }
+                }
+
+                // Single coalesced /videos/{id} request for metadata + related + formats
+                val bundleDeferred = async { loadVideoBundle() }
+                launch { loadRelatedVideos(bundleDeferred) }
+
+                if (dashStarted) {
                     return@launch
                 }
 
@@ -376,6 +395,7 @@ class WatchViewModel @Inject constructor(
         if (!playbackManager.isDashActive) return false
 
         dashActive = true
+        steppedDownOnStall = false
         progressiveFallbackStarted = false
         logToFile(TAG, "adaptive DASH started for $videoId")
         _uiState.value = _uiState.value.copy(
@@ -402,8 +422,20 @@ class WatchViewModel @Inject constructor(
                     runCatching { videoRepository.getPlaybackInfo(videoId) }.getOrNull()
                 }
             val tier = _uiState.value.selectedTier
-            val resolved = QualityTiers.resolve(tier, info)
+            val resolved = QualityTiers.resolveMuxedFallback(info) ?: QualityTiers.resolve(tier, info)
             if (info == null || resolved == null || resolved.first.url.isBlank()) {
+                val base = _uiState.value.serverBaseUrl.trim().removeSuffix("/")
+                if (base.isNotBlank()) {
+                    val directUrl = "$base/api/invidious/latest_version?id=$videoId&itag=18"
+                    playbackManager.play(videoId, directUrl, null)
+                    _uiState.value = _uiState.value.copy(
+                        error = null,
+                        selectedUrl = directUrl,
+                        audioUrl = null,
+                        selectedQualityLabel = "360p"
+                    )
+                    return@launch
+                }
                 _uiState.value = _uiState.value.copy(
                     error = "Playback failed. The stream from your Invidious server could not be played."
                 )

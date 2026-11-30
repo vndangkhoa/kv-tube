@@ -589,7 +589,15 @@ private fun ShortVideoItem(
                     player = exoPlayer
                     useController = false
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    keepScreenOn = isCurrentPage && isPlaying
                 }
+            },
+            update = { view ->
+                view.keepScreenOn = isCurrentPage && isPlaying
+            },
+            onRelease = { view ->
+                view.keepScreenOn = false
+                view.player = null
             },
             modifier = Modifier.fillMaxSize()
         )
