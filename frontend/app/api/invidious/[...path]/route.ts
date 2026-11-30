@@ -525,7 +525,8 @@ function prewarmDashInitialStreams(dashXml: string, userAgent?: string | null) {
     const isOldSafariOrIos =
       /\bVersion\/(1[0-6]|[0-9])\./i.test(ua) || /\bOS (1[0-6]|[0-9])_/i.test(ua);
     const isAndroidOrExo = /\b(ExoPlayer|Dalvik|AndroidTV|OkHttp)/i.test(ua);
-    const preferAv1 = !isOldSafariOrIos && !isAndroidOrExo;
+    const isFirefox = /\bFirefox\//i.test(ua);
+    const preferAv1 = !isOldSafariOrIos && !isAndroidOrExo && !isFirefox;
 
     const videoReps = reps.filter(
       (r) =>

@@ -26,8 +26,9 @@ services:
           /warp/bin/usque register --accept-tos -c /warp/config.json
         fi
         chmod 0600 /warp/config.json
-        exec /warp/bin/usque -c /warp/config.json l4-http-proxy \
-          -l \
+        exec /warp/bin/usque -c /warp/config.json http-proxy --http2 \
+          --always-reconnect \
+          -l -S \
           -b 0.0.0.0 \
           -p 29083 \
           -d 1.1.1.1 \

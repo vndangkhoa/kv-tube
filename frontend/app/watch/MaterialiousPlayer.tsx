@@ -59,6 +59,11 @@ function isIOS(): boolean {
   );
 }
 
+function isFirefoxBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /\bFirefox\//i.test(navigator.userAgent);
+}
+
 interface QualityOption {
   id: string;
   label: string;
@@ -293,6 +298,11 @@ function findBestShakaVariantTrack(
       if (aBw !== bBw) return aBw - bBw;
       return (b.frameRate || 30) - (a.frameRate || 30);
     }
+    if (isFirefoxBrowser()) {
+      const aAvc = /^avc1/i.test(String(a?.videoCodec || a?.codecs || '')) ? 1 : 0;
+      const bAvc = /^avc1/i.test(String(b?.videoCodec || b?.codecs || '')) ? 1 : 0;
+      if (aAvc !== bAvc) return bAvc - aAvc;
+    }
     const fpsDiff = (b.frameRate || 30) - (a.frameRate || 30);
     if (Math.abs(fpsDiff) > 5) return fpsDiff;
     const vBwDiff =
@@ -384,6 +394,8 @@ export default function MaterialiousPlayer({
   const audioRef = useRef<HTMLAudioElement>(null);
   const frameFreezeCanvasRef = useRef<HTMLCanvasElement>(null);
   const shakaPlayerRef = useRef<any>(null);
+  const shakaDestroyPromiseRef = useRef<Promise<void>>(Promise.resolve());
+  const startupUnstickTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const usingProgressiveRef = useRef<boolean>(false);
   const triedLatestVersionFallbackRef = useRef<boolean>(false);
   const playbackStartedRef = useRef<boolean>(false);
@@ -421,6 +433,14 @@ export default function MaterialiousPlayer({
   const [isPlaying, setIsPlaying] = useState(Boolean(videoId && autoplay));
   const [currentTime, setCurrentTime] = useState(initialTimeParam > 0 ? initialTimeParam : 0);
 
+  const clearStartupUnstickTimers = useCallback(() => {
+    if (startupUnstickTimersRef.current.length === 0) return;
+    for (const t of startupUnstickTimersRef.current) {
+      clearTimeout(t);
+    }
+    startupUnstickTimersRef.current = [];
+  }, []);
+
   // Reset timestamp whenever the video ID changes (a genuinely new video) unless
   // ?t= is provided in the URL. Deliberately ignores the ?t= param when the SAME
   // video continues (e.g. expand mini -> full) so playback never jumps.
@@ -428,6 +448,7 @@ export default function MaterialiousPlayer({
     userPausedRef.current = false;
     steadyStateConfiguredRef.current = false;
     lastEndedVideoIdRef.current = '';
+    clearStartupUnstickTimers();
     setAutoplayMutedNotice(false);
     failedTrackIdsRef.current.clear();
     failedHeightsRef.current.clear();
@@ -441,14 +462,17 @@ export default function MaterialiousPlayer({
     const startPos = initialTimeParam > 0 ? initialTimeParam : 0;
     setCurrentTime(startPos);
     setGlobalCurrentTime(startPos);
-  }, [videoId, setGlobalCurrentTime]);
+    setDuration(0);
+    setBuffered(0);
+  }, [videoId, setGlobalCurrentTime, clearStartupUnstickTimers]);
 
   useEffect(() => {
     return () => {
+      clearStartupUnstickTimers();
       if (stallWatchdogRef.current) clearTimeout(stallWatchdogRef.current);
       if (qualityNoticeTimerRef.current) clearTimeout(qualityNoticeTimerRef.current);
     };
-  }, []);
+  }, [clearStartupUnstickTimers]);
   const [duration, setDuration] = useState(0);
   const [buffered, setBuffered] = useState(0);
   const [volume, setVolume] = useState(1);
@@ -992,16 +1016,25 @@ export default function MaterialiousPlayer({
         const vid = videoRef.current;
         if (!vid) return;
 
+        // Wait for any previous Shaka destroy/detach on the persistent <video> to finish cleanly
+        await shakaDestroyPromiseRef.current;
+        if (isCancelled) return;
+
         const shakaModule = await getShakaModule();
         if (isCancelled) return;
 
         if (shakaModule && shakaModule.Player && shakaModule.Player.isBrowserSupported()) {
           if (shakaPlayerRef.current) {
-            await shakaPlayerRef.current.destroy().catch(() => {});
+            const old = shakaPlayerRef.current;
             shakaPlayerRef.current = null;
+            shakaDestroyPromiseRef.current = old.destroy().catch(() => {});
+            await shakaDestroyPromiseRef.current;
+            if (isCancelled) return;
           }
           const player = new shakaModule.Player(vid);
           shakaPlayerRef.current = player;
+
+          const firefox = isFirefoxBrowser();
 
           player.getNetworkingEngine()?.registerRequestFilter((_type: any, request: any) => {
             if (Array.isArray(request?.uris)) {
@@ -1036,8 +1069,17 @@ export default function MaterialiousPlayer({
           player.addEventListener('buffering', onShakaBuffering);
           player.addEventListener('error', onShakaError);
 
-          // Configure Shaka for sub-second first-frame startup + fast, smooth bandwidth ABR
+          // Configure Shaka for sub-second first-frame startup + Firefox-safe codec switching
           player.configure({
+            ...(firefox
+              ? {
+                  preferredVideo: [{ codec: 'avc1' }, { codec: 'vp09' }, { codec: 'av01' }],
+                  mediaSource: {
+                    codecSwitchingStrategy:
+                      shakaModule?.config?.CodecSwitchingStrategy?.RELOAD || 'reload',
+                  },
+                }
+              : {}),
             manifest: {
               dash: {
                 ignoreMinBufferTime: true,
@@ -1051,6 +1093,10 @@ export default function MaterialiousPlayer({
               stallEnabled: true,
               stallThreshold: 1,
               stallSkip: 0.1,
+              gapDetectionThreshold: 0.1,
+              gapJumpTimerTime: 0.2,
+              gapPadding: 0.02,
+              allowMediaSourceRecoveries: true,
               retryParameters: {
                 maxAttempts: 3,
                 baseDelay: 350,
@@ -1065,7 +1111,7 @@ export default function MaterialiousPlayer({
               useNetworkInformation: false,
               defaultBandwidthEstimate: getStartupBandwidthEstimateBps(),
               switchInterval: 3,
-              minTimeToSwitch: 0.5,
+              minTimeToSwitch: 3.0,
               bandwidthUpgradeTarget: 0.80,
               bandwidthDowngradeTarget: 0.90,
               clearBufferSwitch: false,
@@ -1128,12 +1174,94 @@ export default function MaterialiousPlayer({
             }
 
             syncActiveShakaStats(player);
+            if (vid.duration > 0 && isFinite(vid.duration)) {
+              setDuration(vid.duration);
+            }
+
+            const kickPlay = () => {
+              if (forcePausedRef.current || userPausedRef.current) return;
+              vid.play().catch((err: any) => {
+                if (err?.name === 'NotAllowedError' && !vid.muted) {
+                  vid.muted = true;
+                  setIsMuted(true);
+                  setAutoplayMutedNotice(true);
+                  vid.play().catch(() => {});
+                }
+              });
+            };
 
             if (autoplay) attemptAutoplay(vid);
             if (chosenTierTrack && autoplay && !forcePausedRef.current) {
               armStallWatchdogRef.current(chosenTierTrack.height);
             }
             setIsBuffering(false);
+
+            // 3-stage Startup Force-Play & Unstick Watchdog when stuck at t=0.00
+            if (autoplay && !forcePausedRef.current && !userPausedRef.current) {
+              clearStartupUnstickTimers();
+              const t1 = setTimeout(() => {
+                if (isCancelled || userPausedRef.current || forcePausedRef.current) return;
+                if (vid.currentTime >= 0.05) return;
+                if (vid.buffered.length > 0) {
+                  const bs = vid.buffered.start(0);
+                  const be = vid.buffered.end(0);
+                  const nudge = bs > vid.currentTime ? Math.min(be - 0.05, bs + 0.05) : Math.min(be - 0.05, 0.12);
+                  if (nudge > vid.currentTime && nudge < be) {
+                    vid.currentTime = nudge;
+                  }
+                }
+                if (vid.readyState >= 2 && !vid.paused) {
+                  vid.pause();
+                }
+                kickPlay();
+              }, 1400);
+
+              const t2 = setTimeout(() => {
+                if (isCancelled || userPausedRef.current || forcePausedRef.current) return;
+                if (vid.currentTime >= 0.05 || shakaPlayerRef.current !== player) return;
+                const allTracks = player.getVariantTracks?.() || [];
+                const activeT = allTracks.find((t: any) => t.active);
+                const avcPool = allTracks
+                  .filter((t: any) => /^avc1/i.test(String(t?.videoCodec || t?.codecs || '')) && (!t.height || t.height <= 720))
+                  .sort((a: any, b: any) => (b.height || 0) - (a.height || 0) || (a.videoBandwidth || a.bandwidth || 0) - (b.videoBandwidth || b.bandwidth || 0));
+                const recoveryTrack = avcPool[0] || [...allTracks].sort((a: any, b: any) => (a.videoBandwidth || a.bandwidth || 0) - (b.videoBandwidth || b.bandwidth || 0))[0];
+                if (recoveryTrack && (!activeT || recoveryTrack.id !== activeT.id || !/^avc1/i.test(String(activeT?.videoCodec || activeT?.codecs || '')))) {
+                  try {
+                    player.configure({ abr: { enabled: false } });
+                    player.selectVariantTrack(recoveryTrack, true, 0);
+                    syncActiveShakaStats(player);
+                  } catch {}
+                }
+                const bs = vid.buffered.length > 0 ? vid.buffered.start(0) : 0;
+                const be = vid.buffered.length > 0 ? vid.buffered.end(0) : 0;
+                const target = Math.max(0.05, bs + 0.05);
+                if (be > target + 0.05) {
+                  vid.currentTime = target;
+                }
+                kickPlay();
+              }, 3800);
+
+              const t3 = setTimeout(async () => {
+                if (isCancelled || userPausedRef.current || forcePausedRef.current) return;
+                if (vid.currentTime >= 0.05 || shakaPlayerRef.current !== player) return;
+                console.warn('[MaterialiousPlayer] Startup still stuck at 0:00 after 7s, forcing progressive MP4 fallback');
+                shakaPlayerRef.current = null;
+                shakaDestroyPromiseRef.current = player.destroy().catch(() => {});
+                await shakaDestroyPromiseRef.current;
+                if (isCancelled) return;
+                const vData = videoDataRef.current;
+                const fStreams = Array.isArray(vData?.formatStreams) ? vData.formatStreams : [];
+                const prog = fStreams.find((f: any) => f.url && f.container === 'mp4') || fStreams[0];
+                usingProgressiveRef.current = true;
+                triedLatestVersionFallbackRef.current = !prog?.url;
+                setNeedsSeparateAudio(false);
+                vid.src = prog?.url ? invidious.proxyUrl(prog.url) : `/api/invidious/latest_version?id=${encodeURIComponent(videoId)}&itag=18`;
+                vid.load();
+                kickPlay();
+              }, 7000);
+
+              startupUnstickTimersRef.current = [t1, t2, t3];
+            }
 
             // Hydrate captions, audio URL, and full quality list after DASH load so startup bandwidth is never contended
             invidious
@@ -1220,11 +1348,12 @@ export default function MaterialiousPlayer({
 
     return () => {
       isCancelled = true;
-      if (shakaPlayerRef.current) {
-        shakaPlayerRef.current.destroy().catch(() => {});
-        shakaPlayerRef.current = null;
-      }
-      if (video) {
+      clearStartupUnstickTimers();
+      const prevPlayer = shakaPlayerRef.current;
+      shakaPlayerRef.current = null;
+      if (prevPlayer) {
+        shakaDestroyPromiseRef.current = prevPlayer.destroy().catch(() => {});
+      } else if (video) {
         video.pause();
         video.removeAttribute('src');
         video.load();
@@ -1235,7 +1364,7 @@ export default function MaterialiousPlayer({
         audioRef.current.load();
       }
     };
-  }, [videoId, autoplay]);
+  }, [videoId, autoplay, clearStartupUnstickTimers]);
 
   // 4. Video & Synchronized Audio Event Listeners
   useEffect(() => {
@@ -1284,6 +1413,12 @@ export default function MaterialiousPlayer({
 
       if (!video.paused && cur > lastProgressTimeRef.current + 0.05) {
         lastProgressTimeRef.current = cur;
+        if (cur >= 0.05) {
+          clearStartupUnstickTimers();
+          playbackStartedRef.current = true;
+          setDataLoaded(true);
+          setIsBuffering(false);
+        }
         if (video.readyState >= 3) {
           clearStallWatchdog();
         }
@@ -1429,6 +1564,7 @@ export default function MaterialiousPlayer({
     const onPlaying = () => {
       playbackStartedRef.current = true;
       isSwitchingQualityRef.current = false;
+      clearStartupUnstickTimers();
       if (!steadyStateConfiguredRef.current && shakaPlayerRef.current) {
         steadyStateConfiguredRef.current = true;
         try {
