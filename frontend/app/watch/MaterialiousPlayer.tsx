@@ -225,22 +225,48 @@ function recordMeasuredBandwidthBps(bwBps?: number): void {
   }
 }
 
+function isHdr10BitCodec(track: any): boolean {
+  const codec = String(track?.videoCodec || track?.codecs || '');
+  return (
+    /^av01\.\d+\.\d+[MH]\.10/i.test(codec) ||
+    /^vp09\.02\./i.test(codec) ||
+    /^hev1\.2\./i.test(codec) ||
+    /^hvc1\.2\./i.test(codec)
+  );
+}
+
 function findBestShakaVariantTrack(
   tracks: any[],
   targetHeight: number,
   targetFps?: number,
-  maxBandwidthBps?: number
+  maxBandwidthBps?: number,
+  excludeTrackIds?: Set<number>,
+  excludeHeights?: Set<number>
 ): any | null {
   if (!Array.isArray(tracks) || tracks.length === 0) return null;
   const valid = tracks.filter((t: any) => typeof t.height === 'number' && t.height > 0);
   if (valid.length === 0) return tracks[0];
 
-  let pool = valid;
+  const unblocked = valid.filter(
+    (t: any) =>
+      (!excludeTrackIds || !excludeTrackIds.has(t.id)) &&
+      (!excludeHeights || !excludeHeights.has(t.height))
+  );
+  let pool = unblocked.length > 0 ? unblocked : valid;
+
   if (maxBandwidthBps && maxBandwidthBps > 0) {
-    const affordable = valid.filter(
-      (t: any) => (t.bandwidth || t.videoBandwidth || 0) <= maxBandwidthBps * 0.92
+    const affordable = pool.filter(
+      (t: any) => (t.videoBandwidth || t.bandwidth || 0) <= maxBandwidthBps
     );
-    if (affordable.length > 0) pool = affordable;
+    if (affordable.length > 0) {
+      pool = affordable;
+    } else {
+      // Never pick 4K when bandwidth cannot afford any track in pool — return the lightest track
+      return [...pool].sort(
+        (a: any, b: any) =>
+          (a.videoBandwidth || a.bandwidth || 0) - (b.videoBandwidth || b.bandwidth || 0)
+      )[0];
+    }
   }
 
   let minDiff = Infinity;
@@ -250,11 +276,22 @@ function findBestShakaVariantTrack(
   }
 
   const closest = pool.filter((t: any) => Math.abs(t.height - targetHeight) === minDiff);
+  const isHighRes = targetHeight >= 1440 || (closest[0]?.height || 0) >= 1440;
+
   closest.sort((a: any, b: any) => {
     if (targetFps) {
       const aFpsMatch = Math.round(a.frameRate || 30) === targetFps ? 1 : 0;
       const bFpsMatch = Math.round(b.frameRate || 30) === targetFps ? 1 : 0;
       if (aFpsMatch !== bFpsMatch) return bFpsMatch - aFpsMatch;
+    }
+    if (isHighRes) {
+      const aHdr = isHdr10BitCodec(a) ? 1 : 0;
+      const bHdr = isHdr10BitCodec(b) ? 1 : 0;
+      if (aHdr !== bHdr) return aHdr - bHdr;
+      const aBw = a.videoBandwidth || a.bandwidth || 0;
+      const bBw = b.videoBandwidth || b.bandwidth || 0;
+      if (aBw !== bBw) return aBw - bBw;
+      return (b.frameRate || 30) - (a.frameRate || 30);
     }
     const fpsDiff = (b.frameRate || 30) - (a.frameRate || 30);
     if (Math.abs(fpsDiff) > 5) return fpsDiff;
@@ -285,14 +322,26 @@ function switchShakaTrackSmoothly(
 ): void {
   if (!player || !targetTrack) return;
   const bufferedAhead = getBufferedAheadSeconds(vid);
-  // Keep at least 2.2s - 3.8s of already-buffered frames in the MSE SourceBuffer ahead
-  // of playhead when clearing buffer; auto-upscaling keeps existing buffered runway untouched.
-  if (allowClearBuffer && !vid.paused && bufferedAhead >= 2.4) {
-    const safeMargin = Math.min(3.8, Math.max(2.2, bufferedAhead * 0.65));
-    player.selectVariantTrack(targetTrack, true, safeMargin);
-  } else {
-    player.selectVariantTrack(targetTrack, false);
+  const isHeavyTarget =
+    (targetTrack.height || 0) >= 1440 ||
+    (targetTrack.videoBandwidth || targetTrack.bandwidth || 0) >= 6_000_000;
+  if (allowClearBuffer && !vid.paused) {
+    if (isHeavyTarget) {
+      if (bufferedAhead >= 5.0) {
+        const safeMargin = Math.min(8.0, Math.max(4.5, bufferedAhead * 0.75));
+        player.selectVariantTrack(targetTrack, true, safeMargin);
+      } else {
+        player.selectVariantTrack(targetTrack, false);
+      }
+      return;
+    }
+    if (bufferedAhead >= 2.4) {
+      const safeMargin = Math.min(3.8, Math.max(2.2, bufferedAhead * 0.65));
+      player.selectVariantTrack(targetTrack, true, safeMargin);
+      return;
+    }
   }
+  player.selectVariantTrack(targetTrack, false);
 }
 
 export default function MaterialiousPlayer({
@@ -348,6 +397,12 @@ export default function MaterialiousPlayer({
   const userPausedRef = useRef<boolean>(false);
   const autoplayRef = useRef<boolean>(autoplay);
   const forcePausedRef = useRef<boolean>(forcePaused);
+  const failedTrackIdsRef = useRef<Set<number>>(new Set());
+  const failedHeightsRef = useRef<Set<number>>(new Set());
+  const stallWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const qualityNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reloadingAfterErrorRef = useRef<boolean>(false);
+  const lastProgressTimeRef = useRef<number>(-1);
   autoplayRef.current = autoplay;
   forcePausedRef.current = forcePaused;
 
@@ -366,10 +421,26 @@ export default function MaterialiousPlayer({
   useEffect(() => {
     userPausedRef.current = false;
     setAutoplayMutedNotice(false);
+    failedTrackIdsRef.current.clear();
+    failedHeightsRef.current.clear();
+    reloadingAfterErrorRef.current = false;
+    lastProgressTimeRef.current = -1;
+    if (stallWatchdogRef.current) {
+      clearTimeout(stallWatchdogRef.current);
+      stallWatchdogRef.current = null;
+    }
+    setQualityNotice(null);
     const startPos = initialTimeParam > 0 ? initialTimeParam : 0;
     setCurrentTime(startPos);
     setGlobalCurrentTime(startPos);
   }, [videoId, setGlobalCurrentTime]);
+
+  useEffect(() => {
+    return () => {
+      if (stallWatchdogRef.current) clearTimeout(stallWatchdogRef.current);
+      if (qualityNoticeTimerRef.current) clearTimeout(qualityNoticeTimerRef.current);
+    };
+  }, []);
   const [duration, setDuration] = useState(0);
   const [buffered, setBuffered] = useState(0);
   const [volume, setVolume] = useState(1);
@@ -505,9 +576,177 @@ export default function MaterialiousPlayer({
   const [seekRipple, setSeekRipple] = useState<{ side: 'left' | 'right'; text: string } | null>(null);
   const [sponsorSegments, setSponsorSegments] = useState<SponsorSegment[]>([]);
   const [sponsorToast, setSponsorToast] = useState<{ text: string; segment: SponsorSegment } | null>(null);
+  const [qualityNotice, setQualityNotice] = useState<string | null>(null);
   const [lastSkippedSegment, setLastSkippedSegment] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [dataLoaded, setDataLoaded] = useState(false);
+
+  const showQualityNotice = useCallback((msg: string) => {
+    setQualityNotice(msg);
+    if (qualityNoticeTimerRef.current) clearTimeout(qualityNoticeTimerRef.current);
+    qualityNoticeTimerRef.current = setTimeout(() => {
+      setQualityNotice(null);
+      qualityNoticeTimerRef.current = null;
+    }, 4000);
+  }, []);
+
+  const clearStallWatchdog = useCallback(() => {
+    if (stallWatchdogRef.current) {
+      clearTimeout(stallWatchdogRef.current);
+      stallWatchdogRef.current = null;
+    }
+  }, []);
+
+  const armStallWatchdogRef = useRef<(targetHeightHint?: number) => void>(() => {});
+  const stepDownFromStalledTrackRef = useRef<
+    (reason: 'stall' | 'error', fatalMediaError?: boolean) => boolean
+  >(() => false);
+
+  stepDownFromStalledTrackRef.current = (
+    reason: 'stall' | 'error',
+    fatalMediaError = false
+  ): boolean => {
+    const player = shakaPlayerRef.current;
+    const vid = videoRef.current;
+    if (!player || !vid) return false;
+    const tracks: any[] = player.getVariantTracks?.() || [];
+    const active = tracks.find((t: any) => t.active);
+    if (!active || !active.height) return false;
+
+    failedTrackIdsRef.current.add(active.id);
+    const activeBw = active.videoBandwidth || active.bandwidth || 0;
+
+    // 1. Prefer a lighter alternate track at the exact same resolution first (e.g. 8-bit SDR vs 10-bit HDR 4K)
+    const sameResLighter = tracks
+      .filter(
+        (t: any) =>
+          t.height === active.height &&
+          !failedTrackIdsRef.current.has(t.id) &&
+          (t.videoBandwidth || t.bandwidth || 0) < activeBw * 0.85
+      )
+      .sort(
+        (a: any, b: any) =>
+          (isHdr10BitCodec(a) ? 1 : 0) - (isHdr10BitCodec(b) ? 1 : 0) ||
+          (a.videoBandwidth || a.bandwidth || 0) - (b.videoBandwidth || b.bandwidth || 0)
+      );
+
+    let nextTrack = sameResLighter[0] || null;
+    if (!nextTrack) {
+      failedHeightsRef.current.add(active.height);
+      const lower = tracks.filter(
+        (t: any) =>
+          t.height > 0 &&
+          t.height < active.height &&
+          !failedTrackIdsRef.current.has(t.id) &&
+          !failedHeightsRef.current.has(t.height)
+      );
+      if (lower.length === 0) return false;
+      const nextMaxHeight = Math.max(...lower.map((t: any) => t.height));
+      nextTrack = findBestShakaVariantTrack(lower, nextMaxHeight);
+    }
+    if (!nextTrack) return false;
+
+    const fromLabel = active.height >= 2160 ? '4K' : `${active.height}p`;
+    const toLabel = nextTrack.height >= 2160 ? '4K' : `${nextTrack.height}p`;
+    const msg =
+      nextTrack.height === active.height
+        ? `Switched to lighter ${toLabel} stream for smooth playback`
+        : `${fromLabel} ${reason === 'error' ? 'failed to decode' : "couldn't keep up"} — switched to ${toLabel}`;
+
+    clearStallWatchdog();
+    isSwitchingQualityRef.current = true;
+    setTimeout(() => {
+      isSwitchingQualityRef.current = false;
+    }, 2200);
+
+    if (fatalMediaError && !reloadingAfterErrorRef.current) {
+      reloadingAfterErrorRef.current = true;
+      const savedTime = vid.currentTime || 0;
+      const manifestUri =
+        player.getAssetUri?.() ||
+        `/api/invidious/api/manifest/dash/id/${encodeURIComponent(videoId)}`;
+      player.configure({
+        abr: {
+          enabled: qualityTierRef.current === 'auto',
+          restrictions: { minHeight: 144, maxHeight: nextTrack.height },
+        },
+      });
+      void player
+        .load(manifestUri, savedTime)
+        .then(() => {
+          const freshTracks: any[] = player.getVariantTracks?.() || [];
+          const freshMatch = findBestShakaVariantTrack(
+            freshTracks,
+            nextTrack.height,
+            undefined,
+            undefined,
+            failedTrackIdsRef.current,
+            failedHeightsRef.current
+          );
+          if (freshMatch) {
+            if (qualityTierRef.current !== 'auto') {
+              player.configure({ abr: { enabled: false } });
+            }
+            player.selectVariantTrack(freshMatch, false);
+          }
+          syncActiveShakaStats(player);
+          if (qualityTierRef.current === 'custom') {
+            setCurrentQuality(toLabel);
+          }
+          showQualityNotice(msg);
+          setIsBuffering(false);
+          attemptAutoplay(vid);
+          armStallWatchdogRef.current(nextTrack.height);
+        })
+        .catch(() => {})
+        .finally(() => {
+          reloadingAfterErrorRef.current = false;
+        });
+      return true;
+    }
+
+    if (qualityTierRef.current === 'auto') {
+      player.configure({
+        abr: {
+          enabled: true,
+          restrictions: { minHeight: 144, maxHeight: nextTrack.height },
+        },
+      });
+    } else {
+      player.configure({ abr: { enabled: false } });
+    }
+
+    player.selectVariantTrack(nextTrack, true, 0);
+    syncActiveShakaStats(player);
+    if (qualityTierRef.current === 'custom') {
+      setCurrentQuality(toLabel);
+    }
+    showQualityNotice(msg);
+    attemptAutoplay(vid);
+    armStallWatchdogRef.current(nextTrack.height);
+    return true;
+  };
+
+  armStallWatchdogRef.current = (targetHeightHint?: number) => {
+    clearStallWatchdog();
+    const vid = videoRef.current;
+    const player = shakaPlayerRef.current;
+    if (!vid || !player || vid.paused || forcePausedRef.current) return;
+    const tracks: any[] = player.getVariantTracks?.() || [];
+    const active = tracks.find((t: any) => t.active);
+    const activeHeight = targetHeightHint ?? active?.height ?? 0;
+    if (activeHeight <= 360) return;
+
+    const startTime = vid.currentTime;
+    const timeoutMs = activeHeight >= 1440 ? 9000 : 8000;
+    stallWatchdogRef.current = setTimeout(() => {
+      stallWatchdogRef.current = null;
+      const v = videoRef.current;
+      if (!v || v.paused || forcePausedRef.current || !shakaPlayerRef.current) return;
+      if (v.currentTime - startTime >= 0.25 && v.readyState >= 3) return;
+      stepDownFromStalledTrackRef.current('stall', false);
+    }, timeoutMs);
+  };
 
   // 1. Fetch SponsorBlock segments (deferred slightly so initial stream manifest & segments take priority)
   useEffect(() => {
@@ -653,52 +892,54 @@ export default function MaterialiousPlayer({
         } catch {}
       }
 
-      for (const f of formatStreams) {
-        const isAudio = f.type?.includes('audio') || f.mimeType?.includes('audio');
-        if (isAudio) continue;
-        const h = parseVideoHeight(f);
-        if (h && h >= 144 && !seenHeights.has(h)) {
-          const entryId = String(f.itag || f.format_id || `prog_${h}`);
-          if (seenIds.has(entryId)) continue;
-          seenHeights.add(h);
-          seenIds.add(entryId);
-          const tag = h >= 1080 ? ' (Full HD)' : h >= 720 ? ' (HD)' : '';
-          qualList.push({
-            id: entryId,
-            label: `${h}p${tag}`,
-            height: h,
-            itag: f.itag,
-            fps: f.fps,
-            url: f.url,
-            hasAudio: true,
-          });
+      if (!(activePlayer && seenHeights.size > 0)) {
+        for (const f of formatStreams) {
+          const isAudio = f.type?.includes('audio') || f.mimeType?.includes('audio');
+          if (isAudio) continue;
+          const h = parseVideoHeight(f);
+          if (h && h >= 144 && !seenHeights.has(h)) {
+            const entryId = String(f.itag || f.format_id || `prog_${h}`);
+            if (seenIds.has(entryId)) continue;
+            seenHeights.add(h);
+            seenIds.add(entryId);
+            const tag = h >= 1080 ? ' (Full HD)' : h >= 720 ? ' (HD)' : '';
+            qualList.push({
+              id: entryId,
+              label: `${h}p${tag}`,
+              height: h,
+              itag: f.itag,
+              fps: f.fps,
+              url: f.url,
+              hasAudio: true,
+            });
+          }
         }
-      }
 
-      for (const f of adaptiveFormats) {
-        const isAudio =
-          f.type?.includes('audio') ||
-          f.mimeType?.includes('audio') ||
-          f.audioQuality ||
-          (!f.qualityLabel && !f.height && !f.fps && !f.resolution);
-        if (isAudio) continue;
+        for (const f of adaptiveFormats) {
+          const isAudio =
+            f.type?.includes('audio') ||
+            f.mimeType?.includes('audio') ||
+            f.audioQuality ||
+            (!f.qualityLabel && !f.height && !f.fps && !f.resolution);
+          if (isAudio) continue;
 
-        const h = parseVideoHeight(f);
-        if (h && h >= 144 && !seenHeights.has(h)) {
-          const entryId = String(f.itag || f.format_id || `adapt_${h}`);
-          if (seenIds.has(entryId)) continue;
-          seenHeights.add(h);
-          seenIds.add(entryId);
-          const tag = h >= 2160 ? ' (4K)' : h >= 1440 ? ' (2K)' : h >= 1080 ? ' (Full HD)' : h >= 720 ? ' (HD)' : '';
-          qualList.push({
-            id: entryId,
-            label: `${h}p${f.fps && f.fps > 30 ? f.fps : ''}${tag}`,
-            height: h,
-            itag: f.itag,
-            fps: f.fps,
-            url: f.url,
-            hasAudio: false,
-          });
+          const h = parseVideoHeight(f);
+          if (h && h >= 144 && !seenHeights.has(h)) {
+            const entryId = String(f.itag || f.format_id || `adapt_${h}`);
+            if (seenIds.has(entryId)) continue;
+            seenHeights.add(h);
+            seenIds.add(entryId);
+            const tag = h >= 2160 ? ' (4K)' : h >= 1440 ? ' (2K)' : h >= 1080 ? ' (Full HD)' : h >= 720 ? ' (HD)' : '';
+            qualList.push({
+              id: entryId,
+              label: `${h}p${f.fps && f.fps > 30 ? f.fps : ''}${tag}`,
+              height: h,
+              itag: f.itag,
+              fps: f.fps,
+              url: f.url,
+              hasAudio: false,
+            });
+          }
         }
       }
 
@@ -762,8 +1003,27 @@ export default function MaterialiousPlayer({
               syncActiveShakaStats(player);
             }
           };
+          const onShakaBuffering = (ev: any) => {
+            if (isCancelled) return;
+            if (ev?.buffering) {
+              armStallWatchdogRef.current();
+            } else if (!vid.paused && vid.readyState >= 3) {
+              clearStallWatchdog();
+            }
+          };
+          const onShakaError = (ev: any) => {
+            if (isCancelled) return;
+            const err = ev?.detail;
+            if (!err) return;
+            if (err.severity === 2) {
+              const isMediaOrManifest = err.category === 3 || err.category === 4;
+              stepDownFromStalledTrackRef.current('error', isMediaOrManifest);
+            }
+          };
           player.addEventListener('adaptation', onShakaAdaptation);
           player.addEventListener('variantchanged', onShakaAdaptation);
+          player.addEventListener('buffering', onShakaBuffering);
+          player.addEventListener('error', onShakaError);
 
           // Configure Shaka for sub-second first-frame startup + fast, smooth bandwidth ABR
           player.configure({
@@ -777,10 +1037,16 @@ export default function MaterialiousPlayer({
               bufferingGoal: 30,
               bufferBehind: 30,
               segmentPrefetchLimit: 3,
+              stallEnabled: true,
+              stallThreshold: 1,
+              stallSkip: 0.1,
               retryParameters: {
-                maxAttempts: 4,
+                maxAttempts: 3,
                 baseDelay: 350,
                 backoffFactor: 1.5,
+                timeout: 22_000,
+                connectionTimeout: 10_000,
+                stallTimeout: 8_000,
               },
             },
             abr: {
@@ -815,6 +1081,7 @@ export default function MaterialiousPlayer({
 
             // Populate initial Shaka variant tracks immediately
             const vTracks = player.getVariantTracks();
+            let chosenTierTrack: any = null;
             if (Array.isArray(vTracks) && vTracks.length > 0) {
               const quickQuals: QualityOption[] = [{ id: 'auto', label: 'Auto (Best)' }];
               const seenH = new Set<number>();
@@ -838,7 +1105,10 @@ export default function MaterialiousPlayer({
               if (qualityTierRef.current === 'highest') {
                 player.configure({ abr: { enabled: false } });
                 const best = findBestShakaVariantTrack(vTracks, 4320);
-                if (best) player.selectVariantTrack(best, false);
+                if (best) {
+                  player.selectVariantTrack(best, false);
+                  chosenTierTrack = best;
+                }
               } else if (qualityTierRef.current === 'low') {
                 player.configure({ abr: { enabled: false } });
                 const low = findBestShakaVariantTrack(vTracks, 360);
@@ -849,6 +1119,9 @@ export default function MaterialiousPlayer({
             syncActiveShakaStats(player);
 
             if (autoplay) attemptAutoplay(vid);
+            if (chosenTierTrack && autoplay && !forcePausedRef.current) {
+              armStallWatchdogRef.current(chosenTierTrack.height);
+            }
             setIsBuffering(false);
 
             // Hydrate captions, audio URL, and full quality list once videoData resolves
@@ -997,6 +1270,13 @@ export default function MaterialiousPlayer({
       setCurrentTime(cur);
       setGlobalCurrentTime(cur);
 
+      if (!video.paused && cur > lastProgressTimeRef.current + 0.05) {
+        lastProgressTimeRef.current = cur;
+        if (video.readyState >= 3) {
+          clearStallWatchdog();
+        }
+      }
+
       // PLL Soft Rate Steering: Sync video clock smoothly to audio clock without popping audio decoder
       if (needsSeparateAudio && audio && !audio.paused && !video.paused) {
         const drift = video.currentTime - audio.currentTime;
@@ -1051,7 +1331,9 @@ export default function MaterialiousPlayer({
                 tracks,
                 4320,
                 undefined,
-                estimatedBw * 0.80
+                estimatedBw * 0.85,
+                failedTrackIdsRef.current,
+                failedHeightsRef.current
               );
               const activeHeight = activeTrack?.height || 0;
               const activeBw = activeTrack?.bandwidth || activeTrack?.videoBandwidth || 0;
@@ -1113,6 +1395,9 @@ export default function MaterialiousPlayer({
       }
     };
     const onWaiting = () => {
+      if (!video.paused && shakaPlayerRef.current) {
+        armStallWatchdogRef.current();
+      }
       // Never flash the full-screen buffering overlay during a seamless quality transition
       if (isSwitchingQualityRef.current || getBufferedAheadSeconds(video) > 0.35) {
         return;
@@ -1121,6 +1406,9 @@ export default function MaterialiousPlayer({
       if (needsSeparateAudio && audio) audio.pause();
     };
     const onStalled = () => {
+      if (!video.paused && shakaPlayerRef.current) {
+        armStallWatchdogRef.current();
+      }
       if (isSwitchingQualityRef.current || getBufferedAheadSeconds(video) > 0.35) {
         return;
       }
@@ -1129,6 +1417,9 @@ export default function MaterialiousPlayer({
     const onPlaying = () => {
       playbackStartedRef.current = true;
       isSwitchingQualityRef.current = false;
+      if (video.readyState >= 3) {
+        clearStallWatchdog();
+      }
       setHasFrozenFrame(false);
       setIsBuffering(false);
       setMediaSessionPlaybackState('playing');
@@ -1197,6 +1488,7 @@ export default function MaterialiousPlayer({
     video.addEventListener('timeupdate', onTimeUpdate);
     video.addEventListener('durationchange', onDurationChange);
     video.addEventListener('waiting', onWaiting);
+    video.addEventListener('stalled', onStalled);
     video.addEventListener('playing', onPlaying);
     video.addEventListener('canplay', onCanPlay);
     video.addEventListener('ended', onEnded);
@@ -1213,6 +1505,7 @@ export default function MaterialiousPlayer({
       video.removeEventListener('timeupdate', onTimeUpdate);
       video.removeEventListener('durationchange', onDurationChange);
       video.removeEventListener('waiting', onWaiting);
+      video.removeEventListener('stalled', onStalled);
       video.removeEventListener('playing', onPlaying);
       video.removeEventListener('canplay', onCanPlay);
       video.removeEventListener('ended', onEnded);
@@ -1380,6 +1673,9 @@ export default function MaterialiousPlayer({
       if (shakaPlayerRef.current) {
         const player = shakaPlayerRef.current;
         try {
+          failedTrackIdsRef.current.clear();
+          failedHeightsRef.current.clear();
+          clearStallWatchdog();
           isSwitchingQualityRef.current = true;
           setTimeout(() => {
             isSwitchingQualityRef.current = false;
@@ -1398,12 +1694,12 @@ export default function MaterialiousPlayer({
               const estimatedBw =
                 stats?.estimatedBandwidth ||
                 player.getBandwidthEstimate?.() ||
-                getInitialBandwidthEstimateBps();
+                getStartupBandwidthEstimateBps();
               const bestAutoTrack = findBestShakaVariantTrack(
                 tracks,
                 4320,
                 undefined,
-                estimatedBw * 0.94
+                estimatedBw * 0.85
               );
               if (bestAutoTrack) {
                 switchShakaTrackSmoothly(player, vid, bestAutoTrack);
@@ -1424,6 +1720,9 @@ export default function MaterialiousPlayer({
               syncActiveShakaStats(player);
               setNeedsSeparateAudio(false);
               if (aud) aud.pause();
+              if (!vid.paused) {
+                armStallWatchdogRef.current(match.height);
+              }
               return;
             }
           }
@@ -2445,6 +2744,34 @@ export default function MaterialiousPlayer({
           }}
         >
           {seekRipple.side === 'left' ? `« ${seekRipple.text}` : `${seekRipple.text} »`}
+        </div>
+      )}
+
+      {/* Quality Switch / Stall Step-Down Notice Toast */}
+      {qualityNotice && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'absolute',
+            top: sponsorToast ? '62px' : '20px',
+            right: '20px',
+            backgroundColor: 'rgba(28, 28, 30, 0.92)',
+            backdropFilter: 'blur(12px)',
+            border: '1px solid rgba(255,255,255,0.15)',
+            borderRadius: '24px',
+            padding: '8px 14px',
+            color: '#ffffff',
+            fontSize: '12px',
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            zIndex: 25,
+            boxShadow: '0 4px 16px rgba(0,0,0,0.5)',
+            pointerEvents: 'none',
+          }}
+        >
+          <span>{qualityNotice}</span>
         </div>
       )}
 

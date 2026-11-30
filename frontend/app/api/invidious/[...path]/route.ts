@@ -86,6 +86,7 @@ let invidiousSearchDegradedUntil = 0;
 const VIDEOPLAYBACK_REDIRECT_CACHE = new Map<string, { url: string; expiry: number }>();
 const AUDIO_PREFIX_BYTES = 262_144; // 256 KB
 const VIDEO_PREFIX_BYTES = 786_432; // 768 KB
+const HIGH_BITRATE_INIT_PREFIX_BYTES = 16_384; // 16 KB (init + sidx only for 1440p/4K)
 const PREFIX_CACHE_TTL_MS = 3 * 60 * 1000;
 const MAX_PREFIX_CACHE_ENTRIES = 16;
 const MAX_PREFIX_CACHE_BYTES = 16 * 1024 * 1024;
@@ -526,7 +527,15 @@ async function handleDirectVideoPlayback(req: NextRequest): Promise<NextResponse
     itag === '250' ||
     itag === '249' ||
     (params.get('mime') || '').startsWith('audio/');
-  const prefixBytes = isAudio ? AUDIO_PREFIX_BYTES : VIDEO_PREFIX_BYTES;
+  const clenNum = parseInt(params.get('clen') || '0', 10);
+  const durNum = parseFloat(params.get('dur') || '0');
+  const estBps = clenNum > 0 && durNum > 0 ? (clenNum * 8) / durNum : 0;
+  const isHighBitrateVideo = !isAudio && (estBps > 3_500_000 || clenNum > 60_000_000);
+  const prefixBytes = isAudio
+    ? AUDIO_PREFIX_BYTES
+    : isHighBitrateVideo
+      ? HIGH_BITRATE_INIT_PREFIX_BYTES
+      : VIDEO_PREFIX_BYTES;
   const cacheKey = buildStreamCacheKey(params);
 
   // 1. Coalesce initial SegmentBase Init (0-722) + sidx Index (723-1246) + first segment into one streaming prefix fetch
