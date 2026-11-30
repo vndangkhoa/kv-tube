@@ -82,18 +82,28 @@ const MAX_SERVER_CACHE_ENTRIES = 400;
 const SEARCH_DEGRADED_COOLDOWN_MS = 2 * 60 * 1000;
 let invidiousSearchDegradedUntil = 0;
 
-// Direct videoplayback 302 redirect cache + initial stream prefix cache (Init + sidx + Segment #1)
+// Direct videoplayback 302 redirect cache + streaming initial prefix cache (Init + sidx + Segment #1)
 const VIDEOPLAYBACK_REDIRECT_CACHE = new Map<string, { url: string; expiry: number }>();
-const STREAM_PREFIX_CACHE = new Map<
-  string,
-  { buf: ArrayBuffer; contentType: string; clen: string; expiry: number }
->();
-const STREAM_PREFIX_INFLIGHT = new Map<
-  string,
-  Promise<{ buf: ArrayBuffer; contentType: string; clen: string } | null>
->();
+const AUDIO_PREFIX_BYTES = 262_144; // 256 KB
+const VIDEO_PREFIX_BYTES = 786_432; // 768 KB
+const PREFIX_CACHE_TTL_MS = 3 * 60 * 1000;
+const MAX_PREFIX_CACHE_ENTRIES = 16;
+const MAX_PREFIX_CACHE_BYTES = 16 * 1024 * 1024;
+const STARTUP_PREWARM_MAX_BPS = 1_600_000;
 const VIDEOPLAYBACK_POST_BODY = new Uint8Array([0x78, 0]);
-const MAX_PREFIX_CACHE_ENTRIES = 20;
+
+type StreamPrefixEntry = {
+  buf: Uint8Array;
+  loaded: number;
+  done: boolean;
+  failed: boolean;
+  contentType: string;
+  clen: string;
+  expiry: number;
+  waiters: Array<{ need: number; resolve: () => void }>;
+};
+
+const STREAM_PREFIX_CACHE = new Map<string, StreamPrefixEntry>();
 
 function setRedirectCache(key: string, url: string) {
   if (VIDEOPLAYBACK_REDIRECT_CACHE.has(key)) {
@@ -116,26 +126,47 @@ function getRedirectCache(key: string): string | null {
   return entry.url;
 }
 
-function setPrefixCache(
-  key: string,
-  val: { buf: ArrayBuffer; contentType: string; clen: string }
-) {
-  if (STREAM_PREFIX_CACHE.has(key)) {
-    STREAM_PREFIX_CACHE.delete(key);
+function flushPrefixWaiters(entry: StreamPrefixEntry, wakeAll = false) {
+  if (entry.waiters.length === 0) return;
+  const remaining: Array<{ need: number; resolve: () => void }> = [];
+  for (const w of entry.waiters) {
+    if (wakeAll || w.need <= entry.loaded) {
+      w.resolve();
+    } else {
+      remaining.push(w);
+    }
   }
-  STREAM_PREFIX_CACHE.set(key, { ...val, expiry: Date.now() + 60 * 1000 });
-  if (STREAM_PREFIX_CACHE.size > MAX_PREFIX_CACHE_ENTRIES) {
+  entry.waiters = remaining;
+}
+
+function evictPrefixCacheIfNeeded(incomingBytes: number) {
+  const now = Date.now();
+  for (const [k, v] of STREAM_PREFIX_CACHE.entries()) {
+    if (now > v.expiry || v.failed) {
+      STREAM_PREFIX_CACHE.delete(k);
+    }
+  }
+  let totalBytes = 0;
+  for (const v of STREAM_PREFIX_CACHE.values()) {
+    totalBytes += v.buf.byteLength;
+  }
+  while (
+    STREAM_PREFIX_CACHE.size > 0 &&
+    (STREAM_PREFIX_CACHE.size >= MAX_PREFIX_CACHE_ENTRIES ||
+      totalBytes + incomingBytes > MAX_PREFIX_CACHE_BYTES)
+  ) {
     const oldest = STREAM_PREFIX_CACHE.keys().next().value;
-    if (oldest) STREAM_PREFIX_CACHE.delete(oldest);
+    if (!oldest) break;
+    const removed = STREAM_PREFIX_CACHE.get(oldest);
+    if (removed) totalBytes -= removed.buf.byteLength;
+    STREAM_PREFIX_CACHE.delete(oldest);
   }
 }
 
-function getPrefixCache(
-  key: string
-): { buf: ArrayBuffer; contentType: string; clen: string } | null {
+function getPrefixCache(key: string): StreamPrefixEntry | null {
   const entry = STREAM_PREFIX_CACHE.get(key);
   if (!entry) return null;
-  if (Date.now() > entry.expiry) {
+  if (Date.now() > entry.expiry || entry.failed) {
     STREAM_PREFIX_CACHE.delete(key);
     return null;
   }
@@ -276,71 +307,201 @@ async function fetchDirectGooglevideoRange(
   return null;
 }
 
-function ensureStreamPrefix(
+function startStreamPrefix(
   params: URLSearchParams,
   prefixBytes: number
-): Promise<{ buf: ArrayBuffer; contentType: string; clen: string } | null> {
+): StreamPrefixEntry | null {
   const id = params.get('id') || '';
   const itag = params.get('itag') || '';
-  if (!id || !itag) return Promise.resolve(null);
+  if (!id || !itag) return null;
   const cacheKey = buildStreamCacheKey(params);
-  const cached = getPrefixCache(cacheKey);
-  if (cached) return Promise.resolve(cached);
-  const inflight = STREAM_PREFIX_INFLIGHT.get(cacheKey);
-  if (inflight) return inflight;
+  const existing = getPrefixCache(cacheKey);
+  if (existing) return existing;
 
   const clenNum = parseInt(params.get('clen') || '0', 10);
-  const maxEnd = clenNum > 0 ? Math.min(prefixBytes - 1, clenNum - 1) : prefixBytes - 1;
-  const p = (async () => {
+  const targetSize = clenNum > 0 ? Math.min(prefixBytes, clenNum) : prefixBytes;
+  if (targetSize <= 0) return null;
+
+  evictPrefixCacheIfNeeded(targetSize);
+
+  const isAudio =
+    itag === '140' ||
+    itag === '251' ||
+    itag === '250' ||
+    itag === '249' ||
+    (params.get('mime') || '').startsWith('audio/');
+
+  const entry: StreamPrefixEntry = {
+    buf: new Uint8Array(targetSize),
+    loaded: 0,
+    done: false,
+    failed: false,
+    contentType: params.get('mime') || (isAudio ? 'audio/mp4' : 'video/mp4'),
+    clen: params.get('clen') || '',
+    expiry: Date.now() + PREFIX_CACHE_TTL_MS,
+    waiters: [],
+  };
+  STREAM_PREFIX_CACHE.set(cacheKey, entry);
+
+  void (async () => {
     try {
-      const res = await fetchDirectGooglevideoRange(params, `0-${maxEnd}`);
-      if (!res) return null;
-      const buf = await res.arrayBuffer();
-      if (buf.byteLength === 0) return null;
-      const entry = {
-        buf,
-        contentType:
-          res.headers.get('content-type') ||
-          params.get('mime') ||
-          (itag === '140' ? 'audio/mp4' : 'video/mp4'),
-        clen: params.get('clen') || String(buf.byteLength),
-      };
-      setPrefixCache(cacheKey, entry);
-      return entry;
+      const res = await fetchDirectGooglevideoRange(params, `0-${targetSize - 1}`);
+      if (!res || !res.body) {
+        entry.failed = true;
+        STREAM_PREFIX_CACHE.delete(cacheKey);
+        return;
+      }
+      const ct = res.headers.get('content-type');
+      if (ct) entry.contentType = ct;
+
+      const reader = res.body.getReader();
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          const space = entry.buf.byteLength - entry.loaded;
+          if (space > 0) {
+            const toCopy = Math.min(space, value.byteLength);
+            entry.buf.set(value.subarray(0, toCopy), entry.loaded);
+            entry.loaded += toCopy;
+            flushPrefixWaiters(entry);
+          }
+          if (entry.loaded >= entry.buf.byteLength) {
+            reader.cancel().catch(() => {});
+            break;
+          }
+        }
+      }
+      if (entry.loaded === 0) {
+        entry.failed = true;
+        STREAM_PREFIX_CACHE.delete(cacheKey);
+      } else if (!entry.clen) {
+        entry.clen = String(entry.loaded);
+      }
     } catch {
-      return null;
+      if (entry.loaded === 0) {
+        entry.failed = true;
+        STREAM_PREFIX_CACHE.delete(cacheKey);
+      }
     } finally {
-      STREAM_PREFIX_INFLIGHT.delete(cacheKey);
+      entry.done = true;
+      flushPrefixWaiters(entry, true);
     }
   })();
-  STREAM_PREFIX_INFLIGHT.set(cacheKey, p);
-  return p;
+
+  return entry;
 }
 
-function prewarmDashInitialStreams(dashXml: string) {
-  try {
-    const matches = [...dashXml.matchAll(/<BaseURL>([^<]+)<\/BaseURL>/g)].map((m) =>
-      m[1].replace(/&amp;/g, '&')
-    );
-    if (matches.length === 0) return;
-    const audioCandidates = matches.filter((b) => b.includes('itag=140&'));
-    const audioUrl =
-      audioCandidates.find((b) => /acont(?:=|%3D)original/i.test(b) && !/drc(?:=|%3D)1/i.test(b)) ||
-      audioCandidates.find((b) => /acont(?:=|%3D)original/i.test(b)) ||
-      audioCandidates.find((b) => !/acont(?:=|%3D)dubbed/i.test(b)) ||
-      audioCandidates[0];
-    const videoUrl =
-      matches.find((b) => b.includes('itag=135&')) ||
-      matches.find((b) => b.includes('itag=136&')) ||
-      matches.find((b) => b.includes('itag=134&'));
-
-    if (audioUrl) {
-      const u = new URL(audioUrl, 'http://companion.internal');
-      void ensureStreamPrefix(u.searchParams, 163840);
+function waitForPrefixBytes(
+  entry: StreamPrefixEntry,
+  neededBytes: number,
+  signal?: AbortSignal
+): Promise<void> {
+  if (entry.loaded >= neededBytes || entry.done) {
+    return Promise.resolve();
+  }
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  }
+  return new Promise<void>((resolve, reject) => {
+    const waiter = {
+      need: neededBytes,
+      resolve: () => {
+        if (signal) signal.removeEventListener('abort', onAbort);
+        resolve();
+      },
+    };
+    const onAbort = () => {
+      entry.waiters = entry.waiters.filter((w) => w !== waiter);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
     }
-    if (videoUrl) {
-      const u = new URL(videoUrl, 'http://companion.internal');
-      void ensureStreamPrefix(u.searchParams, 294912);
+    entry.waiters.push(waiter);
+  });
+}
+
+function prewarmDashInitialStreams(dashXml: string, userAgent?: string | null) {
+  try {
+    const reps: Array<{
+      attrs: string;
+      baseUrl: string;
+      bandwidth: number;
+      codecs: string;
+    }> = [];
+    const repRe = /<Representation\b([^>]*)>([\s\S]*?)<\/Representation>/g;
+    let m: RegExpExecArray | null;
+    while ((m = repRe.exec(dashXml)) !== null) {
+      const attrs = m[1];
+      const inner = m[2];
+      const baseMatch = /<BaseURL>([^<]+)<\/BaseURL>/.exec(inner);
+      if (!baseMatch) continue;
+      const baseUrl = baseMatch[1].replace(/&amp;/g, '&');
+      const bwMatch = /\bbandwidth="(\d+)"/.exec(attrs);
+      const codecsMatch = /\bcodecs="([^"]+)"/.exec(attrs);
+      reps.push({
+        attrs,
+        baseUrl,
+        bandwidth: bwMatch ? parseInt(bwMatch[1], 10) : 0,
+        codecs: codecsMatch ? codecsMatch[1] : '',
+      });
+    }
+    if (reps.length === 0) return;
+
+    const audio140 = reps.filter((r) => /[?&]itag=140(?:&|$)/.test(r.baseUrl));
+    const audioAny = reps.filter(
+      (r) =>
+        /[?&]itag=(140|251|250|249)(?:&|$)/.test(r.baseUrl) ||
+        /[?&]mime=audio/i.test(r.baseUrl)
+    );
+    const audioPool = audio140.length > 0 ? audio140 : audioAny;
+    const chosenAudio =
+      audioPool.find(
+        (r) =>
+          /acont(?:=|%3D)original/i.test(r.baseUrl) &&
+          !/drc(?:=|%3D)1/i.test(r.baseUrl)
+      ) ||
+      audioPool.find((r) => /acont(?:=|%3D)original/i.test(r.baseUrl)) ||
+      audioPool.find((r) => !/acont(?:=|%3D)dubbed/i.test(r.baseUrl)) ||
+      audioPool[0];
+
+    if (chosenAudio) {
+      const u = new URL(chosenAudio.baseUrl, 'http://companion.internal');
+      startStreamPrefix(u.searchParams, AUDIO_PREFIX_BYTES);
+    }
+
+    const ua = userAgent || '';
+    const isOldSafariOrIos =
+      /\bVersion\/(1[0-6]|[0-9])\./i.test(ua) || /\bOS (1[0-6]|[0-9])_/i.test(ua);
+    const isAndroidOrExo = /\b(ExoPlayer|Dalvik|AndroidTV|OkHttp)/i.test(ua);
+    const preferAv1 = !isOldSafariOrIos && !isAndroidOrExo;
+
+    const videoReps = reps.filter(
+      (r) =>
+        r.bandwidth > 0 &&
+        !/[?&]itag=(140|251|250|249)(?:&|$)/.test(r.baseUrl) &&
+        !/[?&]mime=audio/i.test(r.baseUrl)
+    );
+    if (videoReps.length === 0) return;
+
+    const preferredCodecReps = videoReps.filter((r) =>
+      preferAv1 ? /av01/i.test(r.codecs) : /avc1/i.test(r.codecs)
+    );
+
+    const pickByCap = (list: typeof videoReps) => {
+      if (list.length === 0) return undefined;
+      const underCap = list
+        .filter((r) => r.bandwidth <= STARTUP_PREWARM_MAX_BPS)
+        .sort((a, b) => b.bandwidth - a.bandwidth);
+      if (underCap.length > 0) return underCap[0];
+      return [...list].sort((a, b) => a.bandwidth - b.bandwidth)[0];
+    };
+
+    const chosenVideo = pickByCap(preferredCodecReps) || pickByCap(videoReps);
+    if (chosenVideo) {
+      const u = new URL(chosenVideo.baseUrl, 'http://companion.internal');
+      startStreamPrefix(u.searchParams, VIDEO_PREFIX_BYTES);
     }
   } catch {}
 }
@@ -359,11 +520,16 @@ async function handleDirectVideoPlayback(req: NextRequest): Promise<NextResponse
   const id = params.get('id') || '';
   const itag = params.get('itag') || '';
   const clen = params.get('clen') || '*';
-  const isAudio = itag === '140' || (params.get('mime') || '').startsWith('audio/');
-  const prefixBytes = isAudio ? 163840 : 294912;
+  const isAudio =
+    itag === '140' ||
+    itag === '251' ||
+    itag === '250' ||
+    itag === '249' ||
+    (params.get('mime') || '').startsWith('audio/');
+  const prefixBytes = isAudio ? AUDIO_PREFIX_BYTES : VIDEO_PREFIX_BYTES;
   const cacheKey = buildStreamCacheKey(params);
 
-  // 1. Coalesce initial SegmentBase Init (0-722) + sidx Index (723-1246) + first 3-4s segment into one prefix fetch
+  // 1. Coalesce initial SegmentBase Init (0-722) + sidx Index (723-1246) + first segment into one streaming prefix fetch
   if (
     req.method === 'GET' &&
     id &&
@@ -374,26 +540,27 @@ async function handleDirectVideoPlayback(req: NextRequest): Promise<NextResponse
     end >= start &&
     end < prefixBytes
   ) {
-    let prefix = getPrefixCache(cacheKey);
-    if (!prefix) {
-      if ((start === 0 && end <= 4096) || STREAM_PREFIX_INFLIGHT.has(cacheKey)) {
-        prefix = await ensureStreamPrefix(params, prefixBytes);
-      }
+    let entry = getPrefixCache(cacheKey);
+    if (!entry && start === 0 && end <= 8192) {
+      entry = startStreamPrefix(params, prefixBytes);
     }
-    if (prefix && end < prefix.buf.byteLength) {
-      const slice = prefix.buf.slice(start, end + 1);
-      const totalLen = prefix.clen || clen || '*';
-      return new NextResponse(slice, {
-        status: 206,
-        headers: {
-          'content-type': prefix.contentType,
-          'content-length': String(slice.byteLength),
-          'content-range': `bytes ${start}-${start + slice.byteLength - 1}/${totalLen}`,
-          'accept-ranges': 'bytes',
-          'Access-Control-Allow-Origin': '*',
-          'x-kv-stream': 'PREFIX-HIT',
-        },
-      });
+    if (entry && !entry.failed) {
+      await waitForPrefixBytes(entry, end + 1, req.signal);
+      if (!entry.failed && end < entry.loaded) {
+        const slice = entry.buf.slice(start, end + 1);
+        const totalLen = entry.clen || clen || '*';
+        return new NextResponse(slice.buffer, {
+          status: 206,
+          headers: {
+            'content-type': entry.contentType,
+            'content-length': String(slice.byteLength),
+            'content-range': `bytes ${start}-${start + slice.byteLength - 1}/${totalLen}`,
+            'accept-ranges': 'bytes',
+            'Access-Control-Allow-Origin': '*',
+            'x-kv-stream': 'PREFIX-HIT',
+          },
+        });
+      }
     }
   }
 
@@ -464,7 +631,7 @@ function getCacheTtls(subPath: string): { freshMs: number; staleMs: number } | n
     return { freshMs: 5 * 60 * 1000, staleMs: 20 * 60 * 1000 };
   }
   if (subPath.startsWith('/api/manifest/dash/')) {
-    return { freshMs: 2 * 60 * 1000, staleMs: 8 * 60 * 1000 };
+    return { freshMs: 5 * 60 * 1000, staleMs: 20 * 60 * 1000 };
   }
   return null;
 }
@@ -699,7 +866,10 @@ async function handleProxy(req: NextRequest, pathParts: string[]) {
     const now = Date.now();
     if (cached && now < cached.staleUntil) {
       if (subPath.startsWith('/api/manifest/dash/')) {
-        prewarmDashInitialStreams(new TextDecoder().decode(cached.body));
+        prewarmDashInitialStreams(
+          new TextDecoder().decode(cached.body),
+          req.headers.get('user-agent')
+        );
       }
       if (now >= cached.freshUntil && !SERVER_BG_REFRESHING.has(cacheKey)) {
         SERVER_BG_REFRESHING.add(cacheKey);
@@ -1187,7 +1357,10 @@ async function handleProxy(req: NextRequest, pathParts: string[]) {
       }
 
       if (subPath.startsWith('/api/manifest/dash/') && res.status === 200 && buf.byteLength > 0) {
-        prewarmDashInitialStreams(new TextDecoder().decode(buf));
+        prewarmDashInitialStreams(
+          new TextDecoder().decode(buf),
+          req.headers.get('user-agent')
+        );
       }
 
       if (cacheKey && cacheTtls && res.status === 200 && buf.byteLength > 0 && !isEmptySearchArray) {

@@ -770,7 +770,7 @@ export default function ClientHomePage() {
             setLoading(false);
             // Gently warm the #1 video in background after feed settles
             if (res[0]?.id) {
-              setTimeout(() => invidious.prefetchVideo(res[0].id), 500);
+              setTimeout(() => invidious.prefetchVideo(res[0].id, { priority: 'low', includeDetails: false }), 500);
             }
           } else if (!hasWarmCache) {
             setVideos([]);

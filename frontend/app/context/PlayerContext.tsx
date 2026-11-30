@@ -29,6 +29,8 @@ interface PlayerContextType {
   currentTime: number;
   duration: number;
   isMiniPlayerOpen: boolean;
+  isNavigatingToWatch: boolean;
+  playNonce: number;
   loopMode: boolean;
   setLoopMode: React.Dispatch<React.SetStateAction<boolean>>;
   queue: PlayingVideoInfo[];
@@ -45,6 +47,10 @@ interface PlayerContextType {
   setDuration: (dur: number) => void;
   togglePlayPause: () => void;
   closeMiniPlayer: () => void;
+  requestPlay: () => void;
+  beginWatchNavigation: () => void;
+  registerMediaElements: (video: HTMLVideoElement | null, audio: HTMLAudioElement | null) => void;
+  primePlayback: () => void;
 }
 
 const PlayerContext = createContext<PlayerContextType | undefined>(undefined);
@@ -57,6 +63,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [isDismissed, setIsDismissed] = useState(false);
+  const [isNavigatingToWatch, setIsNavigatingToWatch] = useState(false);
+  const [playNonce, setPlayNonce] = useState(0);
   const [loopMode, setLoopMode] = useState(false);
   const [queue, setQueueState] = useState<PlayingVideoInfo[]>([]);
   const [queueTitle, setQueueTitle] = useState('');
@@ -64,18 +72,39 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const queueRef = useRef<PlayingVideoInfo[]>([]);
   const currentVideoRef = useRef<PlayingVideoInfo | null>(null);
   const loopModeRef = useRef(false);
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mediaElementsRef = useRef<{ video: HTMLVideoElement | null; audio: HTMLAudioElement | null }>({
+    video: null,
+    audio: null,
+  });
   currentVideoRef.current = currentVideo;
   loopModeRef.current = loopMode;
 
   // Show miniplayer when there is a current video AND we are not on /watch or /shorts AND user hasn't dismissed it
-  const isMiniPlayerOpen = !!currentVideo && pathname !== '/watch' && pathname !== '/shorts' && !isDismissed;
+  const isMiniPlayerOpen =
+    !!currentVideo && pathname !== '/watch' && pathname !== '/shorts' && !isDismissed && !isNavigatingToWatch;
 
-  // Pause playback when navigating to /shorts to prevent conflicting audio/video
+  // Clear transition state once /watch mounts, and pause playback when navigating to /shorts
   useEffect(() => {
+    if (pathname === '/watch') {
+      if (navTimerRef.current) {
+        clearTimeout(navTimerRef.current);
+        navTimerRef.current = null;
+      }
+      setIsNavigatingToWatch(false);
+    }
     if (pathname === '/shorts') {
       setIsPlaying(false);
     }
   }, [pathname]);
+
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current) {
+        clearTimeout(navTimerRef.current);
+      }
+    };
+  }, []);
 
   // Reset dismissed state and timestamp when a new video is loaded; preserve existing non-empty metadata if the same video is refreshed
   const setPlayingVideo = useCallback((video: PlayingVideoInfo | null) => {
@@ -144,6 +173,49 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setIsDismissed(true);
   }, []);
 
+  const registerMediaElements = useCallback(
+    (video: HTMLVideoElement | null, audio: HTMLAudioElement | null) => {
+      mediaElementsRef.current = { video, audio };
+    },
+    []
+  );
+
+  // Must run synchronously inside user click handlers so browsers mark the
+  // persistent <video>/<audio> elements as user-gesture-unlocked before async DASH load.
+  const primePlayback = useCallback(() => {
+    const { video, audio } = mediaElementsRef.current;
+    if (video) {
+      try {
+        video.autoplay = true;
+        if (video.paused) {
+          video.play().catch(() => {});
+        }
+      } catch {}
+    }
+    if (audio && !audio.src && audio.readyState === 0) {
+      try {
+        audio.play().catch(() => {});
+      } catch {}
+    }
+  }, []);
+
+  const requestPlay = useCallback(() => {
+    setIsDismissed(false);
+    setIsPlaying(true);
+    setPlayNonce((n) => n + 1);
+  }, []);
+
+  const beginWatchNavigation = useCallback(() => {
+    setIsNavigatingToWatch(true);
+    if (navTimerRef.current) {
+      clearTimeout(navTimerRef.current);
+    }
+    navTimerRef.current = setTimeout(() => {
+      setIsNavigatingToWatch(false);
+      navTimerRef.current = null;
+    }, 3000);
+  }, []);
+
   return (
     <PlayerContext.Provider
       value={{
@@ -153,6 +225,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         currentTime,
         duration,
         isMiniPlayerOpen,
+        isNavigatingToWatch,
+        playNonce,
         loopMode,
         setLoopMode,
         queue,
@@ -169,6 +243,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         setDuration,
         togglePlayPause,
         closeMiniPlayer,
+        requestPlay,
+        beginWatchNavigation,
+        registerMediaElements,
+        primePlayback,
       }}
     >
       {children}

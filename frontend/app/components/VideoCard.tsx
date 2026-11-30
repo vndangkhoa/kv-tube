@@ -36,7 +36,7 @@ function VideoCard({
   priority?: boolean;
   deferred?: boolean;
 }) {
-  const { setPlayingVideo, setIsPlaying } = usePlayer();
+  const { setPlayingVideo, requestPlay, primePlayback, beginWatchNavigation } = usePlayer();
   const hoverPrefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rawRel = video.upload_date || video.publishedAt || '';
   const relativeTime = rawRel && !/[\u0600-\u06FF]/.test(rawRel) ? rawRel : getStableRelativeTime(video.id);
@@ -106,27 +106,45 @@ function VideoCard({
     setThumbError((prev) => (prev < 5 ? prev + 1 : prev));
   }, []);
 
-  const handleNavigateToWatch = useCallback(() => {
-    setIsNavigating(true);
-    if (video.id) {
-      invidious.prefetchVideo(video.id);
-      setPlayingVideo({
-        id: video.id,
-        title: video.title || '',
-        uploader: channelName,
-        thumbnail: thumbnailSrc || getThumbnailCascade(video.id, 1),
-        duration: video.duration || '',
-      });
-      setIsPlaying(true);
-    }
-  }, [video.id, video.title, channelName, thumbnailSrc, video.duration, setPlayingVideo, setIsPlaying]);
+  const handleNavigateToWatch = useCallback(
+    (e: React.MouseEvent) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+        return;
+      }
+      setIsNavigating(true);
+      if (video.id) {
+        invidious.prefetchVideo(video.id, { priority: 'high', includeDetails: true });
+        primePlayback();
+        beginWatchNavigation();
+        setPlayingVideo({
+          id: video.id,
+          title: video.title || '',
+          uploader: channelName,
+          thumbnail: thumbnailSrc || getThumbnailCascade(video.id, 1),
+          duration: video.duration || '',
+        });
+        requestPlay();
+      }
+    },
+    [
+      video.id,
+      video.title,
+      channelName,
+      thumbnailSrc,
+      video.duration,
+      setPlayingVideo,
+      requestPlay,
+      primePlayback,
+      beginWatchNavigation,
+    ]
+  );
 
   const handleCardMouseEnter = useCallback(() => {
     if (!video.id) return;
     if (hoverPrefetchTimerRef.current) clearTimeout(hoverPrefetchTimerRef.current);
     hoverPrefetchTimerRef.current = setTimeout(() => {
-      invidious.prefetchVideo(video.id);
-    }, 75);
+      invidious.prefetchVideo(video.id, { priority: 'low', includeDetails: false });
+    }, 150);
   }, [video.id]);
 
   const handleCardMouseLeave = useCallback(() => {
@@ -138,7 +156,7 @@ function VideoCard({
 
   const handleCardPointerDown = useCallback(() => {
     if (video.id) {
-      invidious.prefetchVideo(video.id);
+      invidious.prefetchVideo(video.id, { priority: 'high', includeDetails: true });
     }
   }, [video.id]);
 

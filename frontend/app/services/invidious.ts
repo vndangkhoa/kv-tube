@@ -232,7 +232,8 @@ export class InvidiousService {
   private inFlightVideoPromises = new Map<string, Promise<InvidiousVideo>>();
   private apiResponseCache = new Map<string, { data: any; expiry: number }>();
   private inFlightApiPromises = new Map<string, Promise<any>>();
-  private prefetchedVideoTimestamps = new Map<string, number>();
+  private prefetchedDashTimestamps = new Map<string, number>();
+  private prefetchedDetailsTimestamps = new Map<string, number>();
 
   constructor() {
     const serverEnvUrl = process.env.INVIDIOUS_URL?.trim();
@@ -787,20 +788,32 @@ export class InvidiousService {
   // -------------------------------------------------------------
   // 2. VIDEOS & PLAYBACK
   // -------------------------------------------------------------
-  public prefetchVideo(videoId: string): void {
+  public prefetchVideo(
+    videoId: string,
+    options?: { priority?: 'low' | 'high' | 'auto'; includeDetails?: boolean }
+  ): void {
     if (!videoId || typeof window === 'undefined') return;
     if (videoId.startsWith('RD') || videoId.length < 6) return;
     const now = Date.now();
-    const lastPrefetch = this.prefetchedVideoTimestamps.get(videoId) || 0;
-    if (now - lastPrefetch < 5 * 60 * 1000) return;
-    this.prefetchedVideoTimestamps.set(videoId, now);
+    const priority = options?.priority || 'low';
+    const includeDetails = options?.includeDetails ?? true;
 
-    // 1. Warm the DASH manifest directly in server & browser cache with low priority
-    const dashUrl = `/api/invidious/api/manifest/dash/id/${encodeURIComponent(videoId)}`;
-    fetch(dashUrl, { priority: 'low' } as RequestInit).catch(() => {});
+    // 1. Warm the DASH manifest directly in server & browser cache (triggers server stream prefix prewarm)
+    const lastDash = this.prefetchedDashTimestamps.get(videoId) || 0;
+    if (now - lastDash >= 5 * 60 * 1000) {
+      this.prefetchedDashTimestamps.set(videoId, now);
+      const dashUrl = `/api/invidious/api/manifest/dash/id/${encodeURIComponent(videoId)}`;
+      fetch(dashUrl, { priority } as RequestInit).catch(() => {});
+    }
 
-    // 2. Warm the video metadata / stream formats with low priority
-    this.getVideo(videoId, undefined, 0, { priority: 'low' }).catch(() => {});
+    // 2. Warm the video metadata / stream formats only when requested
+    if (includeDetails) {
+      const lastDetails = this.prefetchedDetailsTimestamps.get(videoId) || 0;
+      if (now - lastDetails >= 5 * 60 * 1000) {
+        this.prefetchedDetailsTimestamps.set(videoId, now);
+        this.getVideo(videoId, undefined, 0, { priority }).catch(() => {});
+      }
+    }
   }
 
   async getVideo(

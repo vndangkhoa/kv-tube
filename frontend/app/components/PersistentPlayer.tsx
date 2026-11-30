@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useEffect, useRef, useState, useCallback } from 'react';
+import { Suspense, useLayoutEffect, useEffect, useRef, useState, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
 import { usePlayer } from '../context/PlayerContext';
 import MaterialiousPlayer from '../watch/MaterialiousPlayer';
@@ -17,6 +17,8 @@ export default function PersistentPlayer() {
   const {
     currentVideo,
     isMiniPlayerOpen,
+    isNavigatingToWatch,
+    playNonce,
     loopMode,
     playNextInQueue,
     playPrevInQueue,
@@ -27,9 +29,11 @@ export default function PersistentPlayer() {
   const [slotRect, setSlotRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
 
   const isWatchPage = pathname === '/watch';
-  const showFull = isWatchPage;
-  const showMini = isMiniPlayerOpen && !isWatchPage;
-  const hidden = !showMini && !showFull;
+  const hasVideo = Boolean(currentVideo?.id);
+  const showFull = isWatchPage && hasVideo;
+  const showMini = isMiniPlayerOpen && !isWatchPage && hasVideo;
+  const isTransitioning = isNavigatingToWatch && !isWatchPage && hasVideo;
+  const hidden = !showMini && !showFull && !isTransitioning;
 
   const updateSlotRect = useCallback(() => {
     if (!showFull) {
@@ -102,8 +106,6 @@ export default function PersistentPlayer() {
     };
   }, [showFull, updateSlotRect]);
 
-  if (!currentVideo) return null;
-
   const getHostStyle = (): React.CSSProperties => {
     if (showFull && slotRect && slotRect.width > 0) {
       return {
@@ -122,16 +124,17 @@ export default function PersistentPlayer() {
       };
     }
     if (showFull) {
-      // Invisible while waiting for first slot measurement to prevent flash/jump
+      // Non-zero, non-visibility-hidden while waiting for first slot measurement
+      // so browser autoplay policies never throttle the active <video>.
       return {
-        position: 'absolute',
+        position: 'fixed',
         top: '64px',
         left: '0px',
-        width: '0px',
-        height: '0px',
+        width: '1px',
+        height: '1px',
         zIndex: -1,
-        visibility: 'hidden',
         opacity: 0,
+        overflow: 'hidden',
         pointerEvents: 'none',
       };
     }
@@ -144,12 +147,13 @@ export default function PersistentPlayer() {
       };
     }
     return {
-      position: 'absolute',
-      left: '-99999px',
-      top: '-99999px',
-      width: '0px',
-      height: '0px',
-      visibility: 'hidden',
+      position: 'fixed',
+      left: '-9999px',
+      top: '-9999px',
+      width: '1px',
+      height: '1px',
+      opacity: 0,
+      overflow: 'hidden',
       pointerEvents: 'none',
     };
   };
@@ -160,32 +164,35 @@ export default function PersistentPlayer() {
       id="persistent-player-host"
       style={getHostStyle()}
     >
-      <MaterialiousPlayer
-        videoId={currentVideo.id}
-        title={currentVideo.title}
-        uploader={currentVideo.uploader}
-        thumbnail={currentVideo.thumbnail}
-        autoplay={true}
-        loop={loopMode}
-        compact={showMini}
-        forcePaused={hidden}
-        onVideoEnd={() =>
-          watchHandlersRef.current.onVideoEnd
-            ? watchHandlersRef.current.onVideoEnd()
-            : playNextInQueue()
-        }
-        onNext={() =>
-          watchHandlersRef.current.onNext
-            ? watchHandlersRef.current.onNext()
-            : playNextInQueue()
-        }
-        onPrev={() =>
-          watchHandlersRef.current.onPrev
-            ? watchHandlersRef.current.onPrev()
-            : playPrevInQueue()
-        }
-        onError={() => watchHandlersRef.current.onError?.()}
-      />
+      <Suspense fallback={null}>
+        <MaterialiousPlayer
+          videoId={currentVideo?.id || ''}
+          title={currentVideo?.title}
+          uploader={currentVideo?.uploader}
+          thumbnail={currentVideo?.thumbnail}
+          autoplay={hasVideo}
+          playNonce={playNonce}
+          loop={loopMode}
+          compact={showMini}
+          forcePaused={hidden || !hasVideo}
+          onVideoEnd={() =>
+            watchHandlersRef.current.onVideoEnd
+              ? watchHandlersRef.current.onVideoEnd()
+              : playNextInQueue()
+          }
+          onNext={() =>
+            watchHandlersRef.current.onNext
+              ? watchHandlersRef.current.onNext()
+              : playNextInQueue()
+          }
+          onPrev={() =>
+            watchHandlersRef.current.onPrev
+              ? watchHandlersRef.current.onPrev()
+              : playPrevInQueue()
+          }
+          onError={() => watchHandlersRef.current.onError?.()}
+        />
+      </Suspense>
     </div>
   );
 }

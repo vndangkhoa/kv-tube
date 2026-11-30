@@ -81,6 +81,7 @@ interface MaterialiousPlayerProps {
   uploader?: string;
   thumbnail?: string;
   autoplay?: boolean;
+  playNonce?: number;
   loop?: boolean;
   compact?: boolean;
   forcePaused?: boolean;
@@ -176,6 +177,7 @@ if (typeof window !== 'undefined') {
 }
 
 let lastMeasuredBandwidthBps = 0;
+const STARTUP_BANDWIDTH_CAP_BPS = 1_600_000;
 
 function getInitialBandwidthEstimateBps(): number {
   if (lastMeasuredBandwidthBps >= 500_000) {
@@ -196,6 +198,20 @@ function getInitialBandwidthEstimateBps(): number {
     }
   }
   return 8_000_000;
+}
+
+function getStartupBandwidthEstimateBps(): number {
+  let measured = lastMeasuredBandwidthBps;
+  if (measured < 400_000 && typeof window !== 'undefined') {
+    try {
+      const saved = parseInt(localStorage.getItem('kv_abr_bw_bps') || '0', 10);
+      if (saved >= 400_000) measured = saved;
+    } catch {}
+  }
+  if (measured >= 400_000 && measured < STARTUP_BANDWIDTH_CAP_BPS) {
+    return measured;
+  }
+  return STARTUP_BANDWIDTH_CAP_BPS;
 }
 
 function recordMeasuredBandwidthBps(bwBps?: number): void {
@@ -261,13 +277,17 @@ function getBufferedAheadSeconds(vid: HTMLVideoElement): number {
   return 0;
 }
 
-function switchShakaTrackSmoothly(player: any, vid: HTMLVideoElement, targetTrack: any): void {
+function switchShakaTrackSmoothly(
+  player: any,
+  vid: HTMLVideoElement,
+  targetTrack: any,
+  allowClearBuffer = true
+): void {
   if (!player || !targetTrack) return;
   const bufferedAhead = getBufferedAheadSeconds(vid);
-  // Keep at least 2.2s - 3.5s (approx two segments / GOPs) of already-buffered frames in the
-  // MSE SourceBuffer ahead of playhead so the decoder never underruns and never shows a black screen.
-  // If less than 2.4s is buffered ahead, switch without clearing the current buffer at all.
-  if (!vid.paused && bufferedAhead >= 2.4) {
+  // Keep at least 2.2s - 3.8s of already-buffered frames in the MSE SourceBuffer ahead
+  // of playhead when clearing buffer; auto-upscaling keeps existing buffered runway untouched.
+  if (allowClearBuffer && !vid.paused && bufferedAhead >= 2.4) {
     const safeMargin = Math.min(3.8, Math.max(2.2, bufferedAhead * 0.65));
     player.selectVariantTrack(targetTrack, true, safeMargin);
   } else {
@@ -281,6 +301,7 @@ export default function MaterialiousPlayer({
   uploader,
   thumbnail,
   autoplay = true,
+  playNonce = 0,
   loop = false,
   compact = false,
   forcePaused = false,
@@ -304,6 +325,7 @@ export default function MaterialiousPlayer({
     playFromQueue,
     loopMode: globalLoopMode,
     setLoopMode: setGlobalLoopMode,
+    registerMediaElements,
   } = usePlayer();
   const [isQueueExpanded, setIsQueueExpanded] = useState(false);
   const [queueLoading, setQueueLoading] = useState(false);
@@ -323,15 +345,27 @@ export default function MaterialiousPlayer({
   const scrubberRef = useRef<HTMLDivElement>(null);
   const hideControlsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTapRef = useRef<{ time: number; x: number }>({ time: 0, x: 0 });
+  const userPausedRef = useRef<boolean>(false);
+  const autoplayRef = useRef<boolean>(autoplay);
+  const forcePausedRef = useRef<boolean>(forcePaused);
+  autoplayRef.current = autoplay;
+  forcePausedRef.current = forcePaused;
+
+  useEffect(() => {
+    registerMediaElements(videoRef.current, audioRef.current);
+    return () => registerMediaElements(null, null);
+  }, [registerMediaElements]);
 
   // Playback state
-  const [isPlaying, setIsPlaying] = useState(autoplay);
+  const [isPlaying, setIsPlaying] = useState(Boolean(videoId && autoplay));
   const [currentTime, setCurrentTime] = useState(initialTimeParam > 0 ? initialTimeParam : 0);
 
   // Reset timestamp whenever the video ID changes (a genuinely new video) unless
   // ?t= is provided in the URL. Deliberately ignores the ?t= param when the SAME
   // video continues (e.g. expand mini -> full) so playback never jumps.
   useEffect(() => {
+    userPausedRef.current = false;
+    setAutoplayMutedNotice(false);
     const startPos = initialTimeParam > 0 ? initialTimeParam : 0;
     setCurrentTime(startPos);
     setGlobalCurrentTime(startPos);
@@ -340,8 +374,9 @@ export default function MaterialiousPlayer({
   const [buffered, setBuffered] = useState(0);
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
+  const [autoplayMutedNotice, setAutoplayMutedNotice] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
-  const [isBuffering, setIsBuffering] = useState(true);
+  const [isBuffering, setIsBuffering] = useState(Boolean(videoId));
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const [isLooping, setIsLooping] = useState(loop);
@@ -498,6 +533,43 @@ export default function MaterialiousPlayer({
   });
 
   // 3. Initialize Video / Shaka / Invidious Stream Loader
+  const attemptAutoplay = useCallback(
+    (vid: HTMLVideoElement | null) => {
+      if (
+        !vid ||
+        !autoplayRef.current ||
+        forcePausedRef.current ||
+        userPausedRef.current ||
+        !vid.paused
+      ) {
+        return;
+      }
+      vid.play().catch((err: any) => {
+        if (err?.name === 'NotAllowedError' && !vid.muted) {
+          vid.muted = true;
+          setIsMuted(true);
+          setAutoplayMutedNotice(true);
+          vid.play().catch(() => {
+            setIsPlaying(false);
+            setGlobalIsPlaying(false);
+          });
+        } else if (err?.name !== 'AbortError') {
+          setIsPlaying(false);
+          setGlobalIsPlaying(false);
+        }
+      });
+    },
+    [setGlobalIsPlaying]
+  );
+
+  // Re-trigger playback immediately if the user re-clicks the currently loaded video
+  useEffect(() => {
+    if (!playNonce || !videoId || forcePausedRef.current) return;
+    userPausedRef.current = false;
+    setAutoplayMutedNotice(false);
+    attemptAutoplay(videoRef.current);
+  }, [playNonce, videoId, attemptAutoplay]);
+
   useEffect(() => {
     let isCancelled = false;
     const video = videoRef.current;
@@ -701,25 +773,25 @@ export default function MaterialiousPlayer({
               },
             },
             streaming: {
-              rebufferingGoal: 0.5,
-              bufferingGoal: 14,
-              bufferBehind: 20,
-              segmentPrefetchLimit: 2,
+              rebufferingGoal: 0.4,
+              bufferingGoal: 30,
+              bufferBehind: 30,
+              segmentPrefetchLimit: 3,
               retryParameters: {
-                maxAttempts: 3,
-                baseDelay: 400,
+                maxAttempts: 4,
+                baseDelay: 350,
                 backoffFactor: 1.5,
               },
             },
             abr: {
               enabled: qualityTierRef.current === 'auto',
-              useNetworkInformation: true,
-              defaultBandwidthEstimate: getInitialBandwidthEstimateBps(),
-              switchInterval: 2,
+              useNetworkInformation: false,
+              defaultBandwidthEstimate: getStartupBandwidthEstimateBps(),
+              switchInterval: 3,
               minTimeToSwitch: 0.5,
-              bandwidthUpgradeTarget: 0.9,
-              bandwidthDowngradeTarget: 0.95,
-              clearBufferSwitch: true,
+              bandwidthUpgradeTarget: 0.80,
+              bandwidthDowngradeTarget: 0.90,
+              clearBufferSwitch: false,
               safeMarginSwitch: 3.0,
               restrictToElementSize: false,
               restrictToScreenSize: false,
@@ -776,7 +848,7 @@ export default function MaterialiousPlayer({
 
             syncActiveShakaStats(player);
 
-            if (autoplay) vid.play().catch(() => {});
+            if (autoplay) attemptAutoplay(vid);
             setIsBuffering(false);
 
             // Hydrate captions, audio URL, and full quality list once videoData resolves
@@ -804,7 +876,7 @@ export default function MaterialiousPlayer({
             if (isCancelled) return;
             usingProgressiveRef.current = false;
             setNeedsSeparateAudio(false);
-            if (autoplay) vid.play().catch(() => {});
+            if (autoplay) attemptAutoplay(vid);
             setIsBuffering(false);
             return;
           } catch (hlsErr) {
@@ -825,7 +897,7 @@ export default function MaterialiousPlayer({
           setNeedsSeparateAudio(false);
           vid.src = directUrl;
           vid.load();
-          if (autoplay) vid.play().catch(() => {});
+          if (autoplay) attemptAutoplay(vid);
           setIsBuffering(false);
           return;
         }
@@ -839,7 +911,7 @@ export default function MaterialiousPlayer({
         setNeedsSeparateAudio(false);
         vid.src = `/api/invidious/latest_version?id=${videoId}&itag=${itag}`;
         vid.load();
-        if (autoplay) vid.play().catch(() => {});
+        if (autoplay) attemptAutoplay(vid);
         setIsBuffering(false);
       } catch (err: any) {
         if (isCancelled) return;
@@ -969,17 +1041,17 @@ export default function MaterialiousPlayer({
             const estimatedBw =
               stats?.estimatedBandwidth ||
               player.getBandwidthEstimate?.() ||
-              getInitialBandwidthEstimateBps();
+              getStartupBandwidthEstimateBps();
             const bufferedAhead = getBufferedAheadSeconds(video);
             const tracks = player.getVariantTracks?.() || [];
             const activeTrack = tracks.find((t: any) => t.active);
 
-            if (estimatedBw > 0 && bufferedAhead >= 2.2 && tracks.length > 1) {
+            if (estimatedBw > 0 && video.currentTime >= 1.5 && bufferedAhead >= 4.0 && tracks.length > 1) {
               const bestAffordable = findBestShakaVariantTrack(
                 tracks,
                 4320,
                 undefined,
-                estimatedBw * 0.94
+                estimatedBw * 0.80
               );
               const activeHeight = activeTrack?.height || 0;
               const activeBw = activeTrack?.bandwidth || activeTrack?.videoBandwidth || 0;
@@ -992,7 +1064,7 @@ export default function MaterialiousPlayer({
                   (targetHeight === activeHeight && targetBw > activeBw * 1.15))
               ) {
                 isSwitchingQualityRef.current = true;
-                switchShakaTrackSmoothly(player, video, bestAffordable);
+                switchShakaTrackSmoothly(player, video, bestAffordable, false);
                 player.configure({ abr: { enabled: true } });
                 syncActiveShakaStats(player);
                 setTimeout(() => {
@@ -1074,6 +1146,9 @@ export default function MaterialiousPlayer({
       if (targetTime > 0 && Math.abs(video.currentTime - targetTime) > 2) {
         video.currentTime = targetTime;
         if (needsSeparateAudio && audio) audio.currentTime = targetTime;
+      }
+      if (autoplayRef.current) {
+        attemptAutoplay(video);
       }
     };
 
@@ -1505,9 +1580,11 @@ export default function MaterialiousPlayer({
     const audio = audioRef.current;
     if (!video) return;
     if (video.paused) {
+      userPausedRef.current = false;
       video.play().catch(() => {});
       if (needsSeparateAudio && audio) audio.play().catch(() => {});
     } else {
+      userPausedRef.current = true;
       video.pause();
       if (audio) audio.pause();
     }
@@ -1537,6 +1614,7 @@ export default function MaterialiousPlayer({
     const v = Math.max(0, Math.min(1, newVol));
     setVolume(v);
     setIsMuted(v === 0);
+    if (v > 0) setAutoplayMutedNotice(false);
 
     if (needsSeparateAudio && audio) {
       audio.volume = v;
@@ -1552,6 +1630,7 @@ export default function MaterialiousPlayer({
     const audio = audioRef.current;
     const nextMute = !(isMuted || volume === 0);
     setIsMuted(nextMute);
+    if (!nextMute) setAutoplayMutedNotice(false);
 
     if (needsSeparateAudio && audio) {
       audio.muted = nextMute;
@@ -1603,7 +1682,7 @@ export default function MaterialiousPlayer({
 
   // 7. Double Tap Seek Gesture
   const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (compact) return;
+    if (compact || !videoId) return;
     const now = Date.now();
     const rect = e.currentTarget.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
@@ -1644,7 +1723,7 @@ export default function MaterialiousPlayer({
   // 8. Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (compact) return;
+      if (compact || !videoId) return;
       if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
       const video = videoRef.current;
       if (!video) return;
@@ -1716,7 +1795,7 @@ export default function MaterialiousPlayer({
       vid.src = fallbackUrl;
       vid.load();
       if (autoplay) {
-        vid.play().catch(() => {});
+        attemptAutoplay(vid);
       }
       return;
     }
@@ -1726,7 +1805,7 @@ export default function MaterialiousPlayer({
       setErrorMsg('Unable to load video stream from Invidious.');
       onError?.();
     }
-  }, [videoId, autoplay, onError]);
+  }, [videoId, autoplay, attemptAutoplay, onError]);
 
   const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
   const bufferedPercent = duration > 0 ? (buffered / duration) * 100 : 0;
@@ -1778,6 +1857,8 @@ export default function MaterialiousPlayer({
         ref={videoRef}
         className={compact ? 'mp-compact-video' : undefined}
         playsInline
+        preload="auto"
+        autoPlay={Boolean(videoId && autoplay && !forcePaused)}
         muted={needsSeparateAudio ? true : isMuted}
         onLoadStart={() => {
           if (!isSwitchingQualityRef.current && !hasFrozenFrame) {
@@ -1789,6 +1870,9 @@ export default function MaterialiousPlayer({
           isSwitchingQualityRef.current = false;
           setHasFrozenFrame(false);
           setDataLoaded(true);
+          if (autoplayRef.current) {
+            attemptAutoplay(videoRef.current);
+          }
         }}
         onError={handleVideoElementError}
         style={
@@ -2304,6 +2388,39 @@ export default function MaterialiousPlayer({
             Buffering for smooth playback...
           </span>
         </div>
+      )}
+
+      {/* One-tap unmute pill when browser policy forced muted autoplay */}
+      {autoplayMutedNotice && isMuted && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleMute();
+          }}
+          style={{
+            position: 'absolute',
+            top: '16px',
+            left: '16px',
+            zIndex: 25,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '8px 14px',
+            borderRadius: '9999px',
+            backgroundColor: 'rgba(20, 20, 22, 0.85)',
+            backdropFilter: 'blur(10px)',
+            border: '1px solid rgba(255, 255, 255, 0.22)',
+            color: '#ffffff',
+            fontSize: '13px',
+            fontWeight: 600,
+            cursor: 'pointer',
+            boxShadow: '0 4px 16px rgba(0,0,0,0.45)',
+          }}
+        >
+          <IoVolumeMute size={17} />
+          <span>Tap to unmute</span>
+        </button>
       )}
 
       {/* Double Tap Ripple Indicators */}

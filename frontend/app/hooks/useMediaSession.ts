@@ -78,6 +78,7 @@ export function useMediaSession(opts: UseMediaSessionOptions) {
     useEffect(() => {
         if (!mediaSessionAvailable()) return;
         const { videoId, title, uploader, thumbnail } = optsRef.current;
+        if (!videoId) return;
         try {
             navigator.mediaSession.metadata = new MediaMetadata({
                 title: title || 'KV-Tube',
