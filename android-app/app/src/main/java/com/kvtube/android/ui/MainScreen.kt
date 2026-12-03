@@ -39,8 +39,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -74,6 +76,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,12 +124,20 @@ class PlaybackViewModel @Inject constructor(
     val fullscreenController: FullscreenController
 ) : ViewModel()
 
+internal fun shouldShowSearchOverlay(
+    isSearchActive: Boolean,
+    originEntryId: String?,
+    currentEntryId: String?
+): Boolean = isSearchActive && (originEntryId == null || originEntryId == currentEntryId)
+
 @Composable
 fun MainScreen() {
     val navController = rememberNavController()
     val searchViewModel: SearchViewModel = hiltViewModel()
 
-    var isSearchActive by remember { mutableStateOf(false) }
+    var isSearchActive by rememberSaveable { mutableStateOf(false) }
+    var searchOriginEntryId by rememberSaveable { mutableStateOf<String?>(null) }
+    val searchGridState = rememberLazyGridState()
     val searchUiState by searchViewModel.uiState.collectAsState()
     val activeDownloadsCount by searchViewModel.activeDownloadsCount.collectAsState()
     val focusManager = LocalFocusManager.current
@@ -135,6 +146,13 @@ fun MainScreen() {
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
+    val currentEntryId = navBackStackEntry?.id
+
+    val isSearchOverlayVisible = shouldShowSearchOverlay(
+        isSearchActive = isSearchActive,
+        originEntryId = searchOriginEntryId,
+        currentEntryId = currentEntryId
+    )
 
     // App-wide background playback (mini player)
     val playbackViewModel: PlaybackViewModel = hiltViewModel()
@@ -168,11 +186,12 @@ fun MainScreen() {
 
     // Compact search: the page below stays visible until results are ready,
     // then search takes over the full content area.
-    val showFullResults = isSearchActive &&
+    val showFullResults = isSearchOverlayVisible &&
         (searchUiState.hasSearched || searchUiState.results.isNotEmpty())
 
-    BackHandler(enabled = isSearchActive) {
+    BackHandler(enabled = isSearchOverlayVisible) {
         isSearchActive = false
+        searchOriginEntryId = null
         searchViewModel.onQueryChanged("")
         focusManager.clearFocus()
         keyboardController?.hide()
@@ -189,9 +208,10 @@ fun MainScreen() {
     val showRail = windowState.useNavigationRail && !hideScaffoldChrome
     val showBottomNav = !hideScaffoldChrome && !showRail && (!showMiniPlayer || windowState.isWide)
     val isShortsRoute = currentRoute == Screen.Shorts.route
-    val showTopFloatingBar = !hideScaffoldChrome && (!isShortsRoute || isSearchActive)
+    val showTopFloatingBar = !hideScaffoldChrome && (!isShortsRoute || isSearchOverlayVisible)
     val onNavTabClick: (String) -> Unit = {
         isSearchActive = false
+        searchOriginEntryId = null
         searchViewModel.onQueryChanged("")
         focusManager.clearFocus()
     }
@@ -201,7 +221,7 @@ fun MainScreen() {
     val backdropState = remember(backdropLayer) { LiquidGlassBackdropState(backdropLayer) }
     val lightAngle = rememberLiquidGlassLightAngle()
 
-    LaunchedEffect(currentRoute, isSearchActive, isNotificationsOpen, showMiniPlayer) {
+    LaunchedEffect(currentRoute, isSearchOverlayVisible, isNotificationsOpen, showMiniPlayer) {
         backdropState.frameTick++
     }
 
@@ -266,15 +286,16 @@ fun MainScreen() {
                             SearchResultsContent(
                                 uiState = searchUiState,
                                 chromeInsets = chromeInsets,
+                                gridState = searchGridState,
                                 onRetry = { searchViewModel.retry() },
                                 onVideoClick = { videoId ->
-                                    isSearchActive = false
-                                    searchViewModel.onQueryChanged("")
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
                                     navController.navigate(Screen.Watch.createRoute(videoId))
                                 },
                                 onChannelClick = { channelId ->
-                                    isSearchActive = false
-                                    searchViewModel.onQueryChanged("")
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
                                     navController.navigate(Screen.Channel.createRoute(channelId))
                                 }
                             )
@@ -300,6 +321,7 @@ fun MainScreen() {
                                 navController = navController,
                                 onOpenSearch = {
                                     isSearchActive = true
+                                    searchOriginEntryId = currentEntryId
                                     searchViewModel.onQueryChanged("")
                                 }
                             )
@@ -337,7 +359,7 @@ fun MainScreen() {
                                 .animateContentSize(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (isSearchActive) {
+                            if (isSearchOverlayVisible) {
                                 Box(
                                     modifier = Modifier.fillMaxWidth(),
                                     contentAlignment = Alignment.Center
@@ -356,6 +378,7 @@ fun MainScreen() {
                                     ) {
                                     IconButton(onClick = {
                                         isSearchActive = false
+                                        searchOriginEntryId = null
                                         searchViewModel.onQueryChanged("")
                                         focusManager.clearFocus()
                                         keyboardController?.hide()
@@ -480,6 +503,7 @@ fun MainScreen() {
                                         onClick = {
                                             isNotificationsOpen = true
                                             isSearchActive = false
+                                            searchOriginEntryId = null
                                             focusManager.clearFocus()
                                             highlightNewIds = notifUiState.unseenIds
                                             notifViewModel.markAllSeen()
@@ -506,6 +530,8 @@ fun MainScreen() {
                                         onClick = {
                                             isNotificationsOpen = false
                                             isSearchActive = true
+                                            searchOriginEntryId = currentEntryId
+                                            searchViewModel.onQueryChanged("")
                                         },
                                         modifier = Modifier.size(40.dp)
                                     ) {
@@ -604,8 +630,8 @@ fun MainScreen() {
         }
     }
 
-    if (isSearchActive) {
-        LaunchedEffect(isSearchActive) {
+    LaunchedEffect(isSearchOverlayVisible) {
+        if (isSearchOverlayVisible && searchUiState.query.isEmpty() && !searchUiState.hasSearched) {
             try {
                 delay(100)
                 focusRequester.requestFocus()
@@ -618,6 +644,7 @@ fun MainScreen() {
 private fun SearchResultsContent(
     uiState: com.kvtube.android.ui.screens.search.SearchUiState,
     chromeInsets: PaddingValues,
+    gridState: LazyGridState = rememberLazyGridState(),
     onRetry: () -> Unit,
     onVideoClick: (String) -> Unit,
     onChannelClick: (String) -> Unit
@@ -669,6 +696,7 @@ private fun SearchResultsContent(
 
         uiState.results.isNotEmpty() -> {
             LazyVerticalGrid(
+                state = gridState,
                 columns = rememberVideoGridCells(),
                 contentPadding = PaddingValues(
                     start = 12.dp,
