@@ -61,6 +61,22 @@ class KVApi(
             return s
         }
 
+        internal fun buildDirectShortStreamUrl(
+            baseUrl: String,
+            isGateway: Boolean,
+            videoId: String
+        ): String? {
+            val cleanBase = baseUrl.trim().trimEnd('/')
+            val cleanId = videoId.trim()
+            if (cleanBase.isBlank() || cleanId.isBlank()) return null
+            val encodedId = java.net.URLEncoder.encode(cleanId, "UTF-8")
+            return if (isGateway) {
+                "$cleanBase/api/invidious/latest_version?id=$encodedId&itag=18"
+            } else {
+                "$cleanBase/latest_version?id=$encodedId&itag=18&local=true"
+            }
+        }
+
         /**
          * Invidious accepts two credentials on the /auth/ endpoints:
          *  - `Authorization: Bearer <token>` where the token is a JSON payload
@@ -144,6 +160,13 @@ class KVApi(
         } else {
             "$baseUrl/api/manifest/dash/id/$videoId?local=true"
         }
+    }
+
+    /** Zero-roundtrip progressive MP4 URL for Shorts so playback starts without `/api/v1/videos` waterfall. */
+    suspend fun directShortStreamUrl(videoId: String): String? {
+        if (baseUrl.isBlank() || videoId.isBlank()) return null
+        resolveGateway()
+        return buildDirectShortStreamUrl(baseUrl, gatewayMode == true, videoId)
     }
 
     fun setToken(token: String) {

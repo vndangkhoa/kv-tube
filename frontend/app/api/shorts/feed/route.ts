@@ -24,6 +24,24 @@ interface CachedFeedEntry {
 const SHORTS_FEED_CACHE = new Map<string, CachedFeedEntry>();
 const SHORTS_FEED_INFLIGHT = new Map<string, Promise<CachedFeedEntry['payload']>>();
 const SHORTS_FEED_BG_REFRESHING = new Set<string>();
+const PREWARMED_SHORTS = new Map<string, number>();
+
+function prewarmTopShorts(shorts: Array<{ id?: string }>) {
+  const now = Date.now();
+  const base = `http://127.0.0.1:${process.env.PORT || '3000'}`;
+  for (const item of shorts.slice(0, 2)) {
+    const id = item?.id;
+    if (!id) continue;
+    const exp = PREWARMED_SHORTS.get(id) || 0;
+    if (exp > now) continue;
+    if (PREWARMED_SHORTS.size > 100) PREWARMED_SHORTS.clear();
+    PREWARMED_SHORTS.set(id, now + 2 * 60_000);
+    fetch(`${base}/api/invidious/latest_version?id=${encodeURIComponent(id)}&itag=18`, {
+      headers: { 'x-kv-prewarm': '1' },
+      signal: AbortSignal.timeout(8_000),
+    }).catch(() => {});
+  }
+}
 
 interface SequenceResult {
   ids: string[];
@@ -263,6 +281,7 @@ export async function GET(request: NextRequest) {
             .catch(() => {})
             .finally(() => SHORTS_FEED_BG_REFRESHING.delete(regionKey));
         }
+        prewarmTopShorts(cached.payload.shorts);
         return NextResponse.json(cached.payload, {
           headers: {
             'Cache-Control': 'public, max-age=60, stale-while-revalidate=600',
@@ -272,6 +291,7 @@ export async function GET(request: NextRequest) {
       }
 
       const payload = await getOrLoadInitialFeed(regionKey, config, userAgent);
+      prewarmTopShorts(payload.shorts);
       return NextResponse.json(payload, {
         headers: {
           'Cache-Control': 'public, max-age=60, stale-while-revalidate=600',

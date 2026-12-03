@@ -215,6 +215,10 @@ class VideoRepository @Inject constructor(
     suspend fun dashManifestUrl(videoId: String): String? =
         runCatching { api.dashManifestUrl(videoId) }.getOrNull()
 
+    /** Direct muxed MP4 URL for Shorts (`latest_version?itag=18`) with zero API waterfall. */
+    suspend fun directShortStreamUrl(videoId: String): String? =
+        runCatching { api.directShortStreamUrl(videoId) }.getOrNull()
+
     /** Gateway host used to rewrite DASH segment URLs (null = raw Invidious). */
     fun gatewayHost(): String? = api.gatewayHost()
 

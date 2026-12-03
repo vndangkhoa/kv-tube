@@ -92,16 +92,23 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MergingMediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.kvtube.android.data.model.ExtractedStream
 import com.kvtube.android.data.model.VideoData
+import com.kvtube.android.data.net.KvHttp
 import com.kvtube.android.ui.components.ChannelAvatar
 import com.kvtube.android.ui.navigation.Screen
 import com.kvtube.android.ui.navigation.TabReselect
@@ -110,6 +117,34 @@ import com.kvtube.android.ui.theme.YTBrandRed
 import com.kvtube.android.ui.theme.liquidGlassBorder
 import kotlinx.coroutines.launch
 import com.kvtube.android.ui.adaptive.LocalWidthClass
+import java.io.File
+
+private const val SHORTS_CACHE_BYTES = 40L * 1024L * 1024L
+private const val SHORTS_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+@androidx.annotation.OptIn(UnstableApi::class)
+private object ShortsMediaCache {
+    @Volatile
+    private var cache: SimpleCache? = null
+
+    fun dataSourceFactory(context: android.content.Context): DataSource.Factory {
+        val appCtx = context.applicationContext
+        val simpleCache = cache ?: synchronized(this) {
+            cache ?: SimpleCache(
+                File(appCtx.cacheDir, "shorts_media_cache"),
+                LeastRecentlyUsedCacheEvictor(SHORTS_CACHE_BYTES),
+                StandaloneDatabaseProvider(appCtx)
+            ).also { cache = it }
+        }
+        val upstream = OkHttpDataSource.Factory(KvHttp.client)
+            .setUserAgent(SHORTS_USER_AGENT)
+        return CacheDataSource.Factory()
+            .setCache(simpleCache)
+            .setUpstreamDataSourceFactory(upstream)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -167,6 +202,7 @@ fun ShortsScreen(
     }
 
     val pagerState = rememberPagerState(pageCount = { uiState.videos.size })
+    var activePageReady by remember { mutableStateOf(false) }
 
     // Pause any background audio/video when entering the Shorts tab
     LaunchedEffect(Unit) {
@@ -180,6 +216,13 @@ fun ShortsScreen(
         }
     }
 
+    // Gate adjacent page pre-buffering behind the active Short's first frame (1s cap)
+    LaunchedEffect(pagerState.currentPage) {
+        activePageReady = false
+        kotlinx.coroutines.delay(1_000L)
+        activePageReady = true
+    }
+
     // Dismiss comments sheet when user swipes away to another Short
     LaunchedEffect(pagerState.currentPage) {
         if (commentsState.isSheetOpen) {
@@ -187,17 +230,19 @@ fun ShortsScreen(
         }
     }
 
-    // Infinite scroll & prefetching: auto load more when near end, prefetch next 2 shorts
-    LaunchedEffect(pagerState.currentPage, uiState.videos.size) {
+    // Infinite scroll & prefetching: auto load more when near end, prewarm +2 on gateway
+    LaunchedEffect(pagerState.currentPage, uiState.videos.size, activePageReady) {
         if (uiState.videos.isNotEmpty() && pagerState.currentPage >= uiState.videos.size - 3) {
             viewModel.loadMoreShorts()
         }
         val cur = pagerState.currentPage
-        if (cur + 1 < uiState.videos.size) {
-            viewModel.prefetchStream(uiState.videos[cur + 1].id)
-        }
-        if (cur + 2 < uiState.videos.size) {
-            viewModel.prefetchStream(uiState.videos[cur + 2].id)
+        if (activePageReady) {
+            if (cur + 1 < uiState.videos.size) {
+                viewModel.prefetchStream(uiState.videos[cur + 1].id)
+            }
+            if (cur + 2 < uiState.videos.size) {
+                viewModel.prewarmShortOnServer(uiState.videos[cur + 2].id)
+            }
         }
     }
 
@@ -216,14 +261,23 @@ fun ShortsScreen(
         Box(modifier = shortsColumnModifier) {
         VerticalPager(
             state = pagerState,
+            beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxSize()
         ) { page ->
             val video = uiState.videos[page]
             val isCurrentPage = pagerState.currentPage == page
+            val isPreload = page == pagerState.currentPage + 1 && activePageReady
 
             ShortVideoItem(
                 video = video,
                 isCurrentPage = isCurrentPage,
+                isPreload = isPreload,
+                onFirstFrameRendered = {
+                    if (page == pagerState.currentPage) {
+                        activePageReady = true
+                    }
+                },
+                onDirectFailed = { viewModel.markDirectFailed(video.id) },
                 onGetStream = { viewModel.getStream(video.id) },
                 onCommentsClick = { viewModel.openComments(video.id) },
                 onChannelClick = { channelId ->
@@ -392,10 +446,14 @@ fun ShortsScreen(
     }
 }
 
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun ShortVideoItem(
     video: VideoData,
     isCurrentPage: Boolean,
+    isPreload: Boolean = false,
+    onFirstFrameRendered: () -> Unit = {},
+    onDirectFailed: () -> Unit = {},
     onGetStream: suspend () -> ExtractedStream,
     onCommentsClick: () -> Unit,
     onChannelClick: (String) -> Unit
@@ -412,6 +470,8 @@ private fun ShortVideoItem(
     var isPlaybackFailed by remember { mutableStateOf(false) }
     var isStreamResolving by remember { mutableStateOf(false) }
     var retryTrigger by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var preparedVideoId by remember { mutableStateOf<String?>(null) }
+    var triedFallback by remember { mutableStateOf(false) }
 
     // Heart animation on double tap
     var showHeartAnim by remember { mutableStateOf(false) }
@@ -429,15 +489,23 @@ private fun ShortVideoItem(
         label = "discAngle"
     )
 
+    val mediaDataSourceFactory = remember(context) { ShortsMediaCache.dataSourceFactory(context) }
+
     val exoPlayer = remember {
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(30_000)
-            .setAllowCrossProtocolRedirects(true)
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(
-                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(httpFactory)
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(mediaDataSourceFactory)
+            )
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(
+                        /* minBufferMs = */ 6_000,
+                        /* maxBufferMs = */ 15_000,
+                        /* bufferForPlaybackMs = */ 200,
+                        /* bufferForPlaybackAfterRebufferMs = */ 500
+                    )
+                    .setPrioritizeTimeOverSizeThresholds(true)
+                    .build()
             )
             .setAudioAttributes(
                 androidx.media3.common.AudioAttributes.Builder()
@@ -457,19 +525,30 @@ private fun ShortVideoItem(
             override fun onRenderedFirstFrame() {
                 isVideoReady = true
                 isPlaybackFailed = false
+                onFirstFrameRendered()
             }
 
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) {
                     isVideoReady = true
                     isPlaybackFailed = false
+                    onFirstFrameRendered()
                 }
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 android.util.Log.e("ShortsScreen", "Short playback error for ${video.id}: ${error.errorCodeName}", error)
-                isPlaybackFailed = true
-                isStreamResolving = false
+                if (!triedFallback) {
+                    triedFallback = true
+                    onDirectFailed()
+                    preparedVideoId = null
+                    isVideoReady = false
+                    isPlaybackFailed = false
+                    retryTrigger++
+                } else {
+                    isPlaybackFailed = true
+                    isStreamResolving = false
+                }
             }
         }
         exoPlayer.addListener(listener)
@@ -501,39 +580,56 @@ private fun ShortVideoItem(
         }
     }
 
-    LaunchedEffect(isCurrentPage, retryTrigger) {
+    val shouldPrepare = isCurrentPage || isPreload
+    LaunchedEffect(shouldPrepare, retryTrigger, video.id) {
+        if (!shouldPrepare) return@LaunchedEffect
+        if (preparedVideoId == video.id) return@LaunchedEffect
+
+        isPlaybackFailed = false
         if (isCurrentPage) {
             isVideoReady = false
-            isPlaybackFailed = false
             isStreamResolving = true
-            val stream = onGetStream()
-            isStreamResolving = false
-            if (stream.videoUrl.isNotBlank()) {
-                val httpFactory = DefaultHttpDataSource.Factory()
-                    .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-                    .setConnectTimeoutMs(15_000)
-                    .setReadTimeoutMs(30_000)
-                    .setAllowCrossProtocolRedirects(true)
-                val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(httpFactory)
-                val videoSource = mediaSourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(stream.videoUrl)))
-                val mediaSource = if (!stream.audioUrl.isNullOrBlank()) {
-                    val audioSource = mediaSourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(stream.audioUrl)))
-                    MergingMediaSource(videoSource, audioSource)
-                } else {
-                    videoSource
-                }
-                exoPlayer.setMediaSource(mediaSource)
-                exoPlayer.prepare()
-                exoPlayer.playWhenReady = true
-                isPlaying = true
+        }
+        val stream = onGetStream()
+        isStreamResolving = false
+        if (stream.videoUrl.isNotBlank()) {
+            val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(mediaDataSourceFactory)
+            val videoSource = mediaSourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(stream.videoUrl)))
+            val mediaSource = if (!stream.audioUrl.isNullOrBlank()) {
+                val audioSource = mediaSourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(stream.audioUrl)))
+                MergingMediaSource(videoSource, audioSource)
             } else {
-                isPlaybackFailed = true
+                videoSource
+            }
+            preparedVideoId = video.id
+            exoPlayer.volume = if (isCurrentPage) 1f else 0f
+            exoPlayer.setMediaSource(mediaSource)
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = isCurrentPage
+        } else if (isCurrentPage) {
+            isPlaybackFailed = true
+        }
+    }
+
+    LaunchedEffect(isCurrentPage) {
+        if (isCurrentPage) {
+            isPlaybackFailed = false
+            exoPlayer.volume = 1f
+            exoPlayer.playWhenReady = true
+            exoPlayer.play()
+            isPlaying = true
+            if (exoPlayer.playbackState == Player.STATE_READY) {
+                isVideoReady = true
+                onFirstFrameRendered()
             }
         } else {
             exoPlayer.pause()
-            exoPlayer.stop()
-            isVideoReady = false
-            isPlaybackFailed = false
+            exoPlayer.playWhenReady = false
+            exoPlayer.volume = 0f
+            if (!isPreload) {
+                runCatching { exoPlayer.seekTo(0L) }
+                isVideoReady = false
+            }
             isStreamResolving = false
         }
     }

@@ -118,13 +118,117 @@ function setRedirectCache(key: string, url: string) {
 }
 
 function getRedirectCache(key: string): string | null {
-  const entry = VIDEOPLAYBACK_REDIRECT_CACHE.get(key);
-  if (!entry) return null;
-  if (Date.now() > entry.expiry) {
+  const hit = VIDEOPLAYBACK_REDIRECT_CACHE.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiry) {
     VIDEOPLAYBACK_REDIRECT_CACHE.delete(key);
     return null;
   }
-  return entry.url;
+  return hit.url;
+}
+
+const LATEST_VERSION_CACHE = new Map<string, { params: URLSearchParams; expiry: number }>();
+const LATEST_VERSION_INFLIGHT = new Map<string, Promise<URLSearchParams | null>>();
+const MAX_LATEST_VERSION_ENTRIES = 300;
+
+async function resolveLatestVersionParams(
+  videoId: string,
+  itag: string,
+  companionRoot: string,
+  signal?: AbortSignal
+): Promise<URLSearchParams | null> {
+  const key = `${videoId}:${itag}`;
+  const now = Date.now();
+  const cached = LATEST_VERSION_CACHE.get(key);
+  if (cached) {
+    if (now < cached.expiry) {
+      return new URLSearchParams(cached.params);
+    }
+    LATEST_VERSION_CACHE.delete(key);
+  }
+
+  let job = LATEST_VERSION_INFLIGHT.get(key);
+  if (!job) {
+    job = (async () => {
+      try {
+        const probeUrl = `${companionRoot}/companion/latest_version?id=${encodeURIComponent(videoId)}&itag=${encodeURIComponent(itag)}&local=true`;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10_000);
+        try {
+          const res = await fetch(probeUrl, {
+            method: 'GET',
+            headers: {
+              Range: 'bytes=0-0',
+              'Accept-Encoding': 'identity',
+            },
+            redirect: 'manual',
+            signal: controller.signal,
+          });
+          res.body?.cancel().catch(() => {});
+          const isRedirect =
+            res.status === 301 ||
+            res.status === 302 ||
+            res.status === 303 ||
+            res.status === 307 ||
+            res.status === 308;
+          const loc = res.headers.get('location');
+          if (!isRedirect || !loc) return null;
+
+          const resolved = new URL(loc, companionRoot);
+          const qp = new URLSearchParams(resolved.searchParams);
+          if (
+            resolved.hostname.endsWith('.googlevideo.com') &&
+            !qp.has('host')
+          ) {
+            qp.set('host', resolved.hostname);
+          }
+          if (!qp.has('id')) qp.set('id', videoId);
+          if (!qp.has('itag')) qp.set('itag', itag);
+          const host = qp.get('host') || '';
+          if (!/^[\w.-]+\.googlevideo\.com$/i.test(host) || !qp.get('c') || !qp.get('expire')) {
+            return null;
+          }
+
+          const expireSec = parseInt(qp.get('expire') || '0', 10);
+          const ttlMs =
+            expireSec > 0
+              ? Math.min(15 * 60 * 1000, Math.max(60_000, expireSec * 1000 - Date.now() - 60_000))
+              : 5 * 60 * 1000;
+
+          if (LATEST_VERSION_CACHE.size >= MAX_LATEST_VERSION_ENTRIES) {
+            const oldest = LATEST_VERSION_CACHE.keys().next().value;
+            if (oldest) LATEST_VERSION_CACHE.delete(oldest);
+          }
+          LATEST_VERSION_CACHE.set(key, {
+            params: new URLSearchParams(qp),
+            expiry: Date.now() + ttlMs,
+          });
+          return qp;
+        } finally {
+          clearTimeout(timer);
+        }
+      } catch {
+        return null;
+      }
+    })().finally(() => LATEST_VERSION_INFLIGHT.delete(key));
+    LATEST_VERSION_INFLIGHT.set(key, job);
+  }
+
+  const result = signal
+    ? await Promise.race([
+        job,
+        new Promise<null>((_, reject) => {
+          if (signal.aborted) {
+            reject(new DOMException('Aborted', 'AbortError'));
+            return;
+          }
+          signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), {
+            once: true,
+          });
+        }),
+      ])
+    : await job;
+  return result ? new URLSearchParams(result) : null;
 }
 
 function flushPrefixWaiters(entry: StreamPrefixEntry, wakeAll = false) {
@@ -381,6 +485,13 @@ function startStreamPrefix(
       }
       const ct = res.headers.get('content-type');
       if (ct) entry.contentType = ct;
+      if (!entry.clen) {
+        const cr = res.headers.get('content-range') || '';
+        const crTotal = cr.includes('/') ? cr.split('/').pop()?.trim() : '';
+        if (crTotal && /^\d+$/.test(crTotal)) {
+          entry.clen = crTotal;
+        }
+      }
 
       reader = res.body.getReader();
       resetChunkTimer();
@@ -557,9 +668,12 @@ function prewarmDashInitialStreams(dashXml: string, userAgent?: string | null) {
   } catch {}
 }
 
-async function handleDirectVideoPlayback(req: NextRequest): Promise<NextResponse | null> {
+async function handleDirectVideoPlayback(
+  req: NextRequest,
+  overrideParams?: URLSearchParams
+): Promise<NextResponse | null> {
   if (req.method !== 'GET' && req.method !== 'HEAD') return null;
-  const params = req.nextUrl.searchParams;
+  const params = overrideParams || req.nextUrl.searchParams;
   if (params.get('enc') === 'true' || !params.get('host')) return null;
 
   const rangeHeader = req.headers.get('range');
@@ -589,24 +703,30 @@ async function handleDirectVideoPlayback(req: NextRequest): Promise<NextResponse
       : VIDEO_PREFIX_BYTES;
   const cacheKey = buildStreamCacheKey(params);
 
-  // 1. Coalesce initial SegmentBase Init (0-722) + sidx Index (723-1246) + first segment into one streaming prefix fetch
-  if (
-    req.method === 'GET' &&
-    id &&
-    itag &&
-    !isNaN(start) &&
-    !isNaN(end) &&
-    start >= 0 &&
-    end >= start &&
-    end < prefixBytes
-  ) {
+  if (req.headers.get('x-kv-prewarm') === '1') {
+    if (id && itag) {
+      startStreamPrefix(params, prefixBytes);
+    }
+    return new NextResponse(null, {
+      status: 204,
+      headers: { 'x-kv-stream': 'PREWARM' },
+    });
+  }
+
+  // 1. Coalesce initial SegmentBase Init + sidx Index + first segment into one streaming prefix fetch
+  const isBoundedPrefix =
+    !isNaN(start) && !isNaN(end) && start >= 0 && end >= start && end < prefixBytes;
+  const isOpenStartRange = !!rangeHeader && start === 0 && isNaN(end);
+
+  if (req.method === 'GET' && id && itag && (isBoundedPrefix || isOpenStartRange)) {
     let entry = getPrefixCache(cacheKey);
-    if (!entry && start === 0 && end <= 32_768) {
+    if (!entry && start === 0 && (isOpenStartRange || end <= 32_768)) {
       entry = startStreamPrefix(params, prefixBytes);
     }
     if (entry && !entry.failed) {
-      await waitForPrefixBytes(entry, end + 1, req.signal);
-      if (!entry.failed && end < entry.loaded) {
+      const waitTarget = isOpenStartRange ? Math.min(prefixBytes, 65_536) : end + 1;
+      await waitForPrefixBytes(entry, waitTarget, req.signal);
+      if (isBoundedPrefix && !entry.failed && end < entry.loaded) {
         const slice = entry.buf.slice(start, end + 1);
         const totalLen = entry.clen || clen || '*';
         return new NextResponse(slice.buffer, {
@@ -620,6 +740,23 @@ async function handleDirectVideoPlayback(req: NextRequest): Promise<NextResponse
             'x-kv-stream': 'PREFIX-HIT',
           },
         });
+      }
+      if (isOpenStartRange && !entry.failed && entry.loaded > 0) {
+        const totalLen = entry.clen || (clen !== '*' ? clen : '');
+        if (/^\d+$/.test(totalLen) && Number(totalLen) >= entry.loaded) {
+          const slice = entry.buf.slice(0, entry.loaded);
+          return new NextResponse(slice.buffer, {
+            status: 206,
+            headers: {
+              'content-type': entry.contentType,
+              'content-length': String(slice.byteLength),
+              'content-range': `bytes 0-${entry.loaded - 1}/${totalLen}`,
+              'accept-ranges': 'bytes',
+              'Access-Control-Allow-Origin': '*',
+              'x-kv-stream': 'PREFIX-HIT',
+            },
+          });
+        }
       }
     }
   }
@@ -905,6 +1042,28 @@ async function handleProxy(req: NextRequest, pathParts: string[]) {
     } catch (e) {
       if (req.signal.aborted) return new NextResponse(null, { status: 499 });
       // fall through to Companion proxy path
+    }
+  }
+
+  // Fast path: cache latest_version 302 params + serve initial prefix directly from googlevideo
+  if (
+    /^\/(companion\/)?latest_version\/?$/.test(subPath) &&
+    (req.method === 'GET' || req.method === 'HEAD')
+  ) {
+    const vid = req.nextUrl.searchParams.get('id') || '';
+    const itag = req.nextUrl.searchParams.get('itag') || '18';
+    if (vid) {
+      try {
+        const resolvedParams = await resolveLatestVersionParams(vid, itag, getCompanionRoot(), req.signal);
+        if (resolvedParams) {
+          const fast = await handleDirectVideoPlayback(req, resolvedParams);
+          if (fast) return fast;
+          LATEST_VERSION_CACHE.delete(`${vid}:${itag}`);
+        }
+      } catch {
+        if (req.signal.aborted) return new NextResponse(null, { status: 499 });
+        LATEST_VERSION_CACHE.delete(`${vid}:${itag}`);
+      }
     }
   }
 

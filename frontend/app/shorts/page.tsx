@@ -997,10 +997,14 @@ function ShortCard({
   onOpenSound,
   closeSound,
   onSelectShort,
+  isPrev = false,
+  onActiveReady,
 }: {
   video: ShortVideo;
   isActive: boolean;
   isPreload?: boolean;
+  isPrev?: boolean;
+  onActiveReady?: () => void;
   muted: boolean;
   toggleMute: () => void;
   onForceMute?: () => void;
@@ -1100,6 +1104,7 @@ function ShortCard({
     if (vid.readyState >= 2) {
       setVideoReady(true);
       setIsBuffering(false);
+      onActiveReady?.();
       if (vid.videoWidth > 0 && vid.videoHeight > 0) {
         setIsLandscape(vid.videoWidth > vid.videoHeight);
       }
@@ -1109,7 +1114,19 @@ function ShortCard({
     }
 
     attemptPlay(vid);
-  }, [isActive, video.id, retryNonce, attemptPlay]);
+  }, [isActive, video.id, retryNonce, attemptPlay, onActiveReady]);
+
+  // Trigger fallback automatically if a Short stalls before painting Frame #1
+  useEffect(() => {
+    if (!isActive || videoReady || errorMsg) return;
+    const timer = setTimeout(() => {
+      const vid = videoRef.current;
+      if (vid && vid.readyState < 2) {
+        handleVideoError();
+      }
+    }, 6_000);
+    return () => clearTimeout(timer);
+  }, [isActive, videoReady, errorMsg, video.id, streamSrc]);
 
   const triggerHud = (type: 'play' | 'pause') => {
     if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
@@ -1281,12 +1298,12 @@ function ShortCard({
           }}
         />
 
-        {/* Active & Preloaded Native Video Player (zero Shaka/metadata waterfall) */}
-        {(isActive || isPreload) && (
+        {/* Active, Preloaded Next & Recent Prev Native Video Player (zero Shaka/metadata waterfall) */}
+        {(isActive || isPreload || isPrev) && (
           <video
             ref={videoRef}
             src={streamSrc}
-            preload="auto"
+            preload={isActive || isPreload ? 'auto' : 'metadata'}
             playsInline
             loop
             muted={!isActive || muted}
@@ -1304,10 +1321,14 @@ function ShortCard({
               if (isActive) {
                 setVideoReady(true);
                 setIsBuffering(false);
+                onActiveReady?.();
               }
             }}
             onCanPlay={() => {
-              if (isActive) setIsBuffering(false);
+              if (isActive) {
+                setIsBuffering(false);
+                onActiveReady?.();
+              }
             }}
             onPlaying={() => {
               if (!isActive) return;
@@ -1801,8 +1822,29 @@ function ShortsPageContent() {
   const [isCommentsOpen, setIsCommentsOpen] = useState(false);
   const [isSoundOpen, setIsSoundOpen] = useState(false);
   const [continuationToken, setContinuationToken] = useState<string | null>(null);
+  const [activeReadyIndex, setActiveReadyIndex] = useState<number>(-1);
   const loadingMoreRef = useRef(false);
+  const prewarmedIdsRef = useRef<Set<string>>(new Set());
   const containerRef = useRef<HTMLDivElement>(null);
+
+  // Never let a slow active card block preloading forever; once active is ready (or 1.2s passes),
+  // allow idx+1 client preload and prewarm idx+2 in the gateway cache.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setActiveReadyIndex((prev) => (prev === currentIndex ? prev : currentIndex));
+    }, 1_200);
+    return () => clearTimeout(t);
+  }, [currentIndex]);
+
+  useEffect(() => {
+    if (activeReadyIndex !== currentIndex) return;
+    const lookahead = shorts[currentIndex + 2];
+    if (!lookahead?.id || prewarmedIdsRef.current.has(lookahead.id)) return;
+    prewarmedIdsRef.current.add(lookahead.id);
+    fetch(`/api/invidious/latest_version?id=${encodeURIComponent(lookahead.id)}&itag=18`, {
+      headers: { 'x-kv-prewarm': '1' },
+    }).catch(() => {});
+  }, [activeReadyIndex, currentIndex, shorts]);
 
   // Read active region and listen to region changes
   useEffect(() => {
@@ -2489,7 +2531,13 @@ function ShortsPageContent() {
             key={video.id}
             video={video}
             isActive={idx === currentIndex}
-            isPreload={idx === currentIndex + 1}
+            isPreload={idx === currentIndex + 1 && activeReadyIndex === currentIndex}
+            isPrev={idx === currentIndex - 1}
+            onActiveReady={() => {
+              if (idx === currentIndex) {
+                setActiveReadyIndex(currentIndex);
+              }
+            }}
             muted={muted}
             toggleMute={() => setMuted((m) => !m)}
             onForceMute={() => setMuted(true)}

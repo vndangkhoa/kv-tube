@@ -7,13 +7,19 @@ import com.kvtube.android.data.extractor.ExtractorHelper
 import com.kvtube.android.data.local.SettingsDataStore
 import com.kvtube.android.data.model.Comment
 import com.kvtube.android.data.model.ExtractedStream
+import com.kvtube.android.data.model.PlaybackInfo
 import com.kvtube.android.data.model.Quality
+import com.kvtube.android.data.model.QualityTier
+import com.kvtube.android.data.model.QualityTiers
 import com.kvtube.android.data.model.VideoData
+import com.kvtube.android.data.net.KvHttp
 import com.kvtube.android.data.repository.VideoRepository
 import com.kvtube.android.player.PlaybackManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import okhttp3.Request
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -79,10 +85,34 @@ class ShortsViewModel @Inject constructor(
     }
 
     private val streamCache = java.util.concurrent.ConcurrentHashMap<String, ExtractedStream>()
+    private val failedDirectIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val prewarmedIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     fun refresh() {
         streamCache.clear()
+        failedDirectIds.clear()
+        prewarmedIds.clear()
         loadShorts()
+    }
+
+    fun markDirectFailed(videoId: String) {
+        if (videoId.isBlank()) return
+        failedDirectIds.add(videoId)
+        streamCache.remove(videoId)
+    }
+
+    fun prewarmShortOnServer(videoId: String) {
+        if (videoId.isBlank() || !prewarmedIds.add(videoId)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val url = videoRepository.directShortStreamUrl(videoId) ?: return@launch
+            runCatching {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("x-kv-prewarm", "1")
+                    .build()
+                KvHttp.client.newCall(req).execute().use { /* fire-and-forget prewarm */ }
+            }
+        }
     }
 
     fun prefetchStream(videoId: String) {
@@ -99,15 +129,28 @@ class ShortsViewModel @Inject constructor(
         }
 
         return try {
-            // 1. Primary: Server playback info (Invidious proxied stream, bypasses YouTube IP/cipher blocks)
+            // 0. Zero-roundtrip fast path: point ExoPlayer directly at muxed MP4 (`itag=18`)
+            //    so Shorts start without waiting on `/api/v1/videos/{id}` JSON.
+            if (videoId !in failedDirectIds) {
+                val directUrl = videoRepository.directShortStreamUrl(videoId)
+                if (!directUrl.isNullOrBlank()) {
+                    val stream = ExtractedStream(
+                        videoUrl = directUrl,
+                        height = 360,
+                        isDash = false
+                    )
+                    streamCache[videoId] = stream
+                    return stream
+                }
+            }
+
+            // 1. Primary fallback: Server playback info (prefer single muxed MP4 over merged DASH)
             val playback = kotlinx.coroutines.withTimeoutOrNull(10_000L) {
                 runCatching { videoRepository.getPlaybackInfo(videoId) }.getOrNull()
             }
             if (playback != null && playback.videoFormats.isNotEmpty()) {
-                val resolved = com.kvtube.android.data.model.QualityTiers.resolve(
-                    com.kvtube.android.data.model.QualityTier.MID,
-                    playback
-                )
+                val resolved = QualityTiers.resolveMuxedFallback(playback)
+                    ?: QualityTiers.resolve(QualityTier.MID, playback)
                 if (resolved != null && resolved.first.url.isNotBlank()) {
                     val stream = ExtractedStream(
                         videoUrl = resolved.first.url,
