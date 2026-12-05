@@ -481,7 +481,9 @@ fun AppChromeShell(
                         }
                     )
             ) {
-                // Layer 1: Scrollable content captured for live Liquid Glass backdrop sampling
+                // Layer 1: Scrollable content captured for live Liquid Glass backdrop sampling.
+                // Null out LocalLiquidGlassBackdrop inside Layer 1 so screen-level glass overlays
+                // (e.g. Shorts action buttons) never recursively sample the Layer 1 RenderNode.
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -490,28 +492,30 @@ fun AppChromeShell(
                             else Modifier
                         )
                 ) {
-                    when {
-                        showFullResults -> {
-                            SearchResultsContent(
-                                uiState = searchUiState,
-                                chromeInsets = chromeInsets,
-                                gridState = searchGridState,
-                                onRetry = onSearchRetry,
-                                onVideoClick = onOpenVideo,
-                                onChannelClick = onOpenChannel
-                            )
+                    CompositionLocalProvider(LocalLiquidGlassBackdrop provides null) {
+                        when {
+                            showFullResults -> {
+                                SearchResultsContent(
+                                    uiState = searchUiState,
+                                    chromeInsets = chromeInsets,
+                                    gridState = searchGridState,
+                                    onRetry = onSearchRetry,
+                                    onVideoClick = onOpenVideo,
+                                    onChannelClick = onOpenChannel
+                                )
+                            }
+                            isNotificationsOpen && !usePopoverNotifications -> {
+                                NotificationsPanel(
+                                    uiState = notifUiState,
+                                    highlightIds = highlightNewIds,
+                                    chromeInsets = chromeInsets,
+                                    onClose = onNotificationsDismiss,
+                                    onVideoClick = onOpenVideo,
+                                    onChannelClick = onOpenChannel
+                                )
+                            }
+                            else -> content()
                         }
-                        isNotificationsOpen && !usePopoverNotifications -> {
-                            NotificationsPanel(
-                                uiState = notifUiState,
-                                highlightIds = highlightNewIds,
-                                chromeInsets = chromeInsets,
-                                onClose = onNotificationsDismiss,
-                                onVideoClick = onOpenVideo,
-                                onChannelClick = onOpenChannel
-                            )
-                        }
-                        else -> content()
                     }
                 }
 
