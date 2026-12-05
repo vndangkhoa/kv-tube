@@ -1,6 +1,7 @@
 package com.kvtube.android.ui.theme
 
 import android.app.Activity
+import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -11,23 +12,16 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
-/**
- * Maps the Astryx neutral-theme roles onto a Material 3 [ColorScheme] so all
- * existing Compose components adopt the Astryx look without being rewritten.
- *
- *   --color-background-body  → background        --color-accent      → primary
- *   --color-background-card  → surface           --color-text-*      → onSurface(Variant)
- *   --color-neutral (fill)   → surfaceVariant    --color-border-*    → outlineVariant / outline
- */
 private fun AstryxColors.toScheme(dark: Boolean): ColorScheme {
-    // `--color-neutral` is translucent: composite it over the body to get a solid fill.
     val fill = neutralFill.compositeOver(backgroundBody)
     val borderSolid = border.compositeOver(backgroundBody)
     return if (dark) {
@@ -43,12 +37,12 @@ private fun AstryxColors.toScheme(dark: Boolean): ColorScheme {
             onBackground = textPrimary,
             surface = backgroundCard,
             onSurface = textPrimary,
-            surfaceVariant = fill,
+            surfaceVariant = backgroundElevated,
             onSurfaceVariant = textSecondary,
             surfaceContainerLowest = backgroundBody,
             surfaceContainerLow = backgroundCard,
             surfaceContainer = backgroundSurface,
-            surfaceContainerHigh = fill,
+            surfaceContainerHigh = backgroundElevated,
             surfaceContainerHighest = fill,
             outline = borderEmphasized,
             outlineVariant = borderSolid,
@@ -70,12 +64,12 @@ private fun AstryxColors.toScheme(dark: Boolean): ColorScheme {
             onBackground = textPrimary,
             surface = backgroundCard,
             onSurface = textPrimary,
-            surfaceVariant = fill,
+            surfaceVariant = backgroundElevated,
             onSurfaceVariant = textSecondary,
             surfaceContainerLowest = backgroundSurface,
-            surfaceContainerLow = backgroundSurface,
+            surfaceContainerLow = backgroundCard,
             surfaceContainer = backgroundSurface,
-            surfaceContainerHigh = fill,
+            surfaceContainerHigh = backgroundElevated,
             surfaceContainerHighest = fill,
             outline = borderEmphasized,
             outlineVariant = borderSolid,
@@ -87,12 +81,12 @@ private fun AstryxColors.toScheme(dark: Boolean): ColorScheme {
     }
 }
 
-/** Astryx `--radius-*` mapped to Material shape roles. */
+/** Apple continuous radius roles mapped to Material shape tokens. */
 val AstryxShapes = Shapes(
     extraSmall = RoundedCornerShape(AstryxRadius.inner),
     small = RoundedCornerShape(AstryxRadius.element),
     medium = RoundedCornerShape(AstryxRadius.container),
-    large = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(AstryxRadius.card),
     extraLarge = RoundedCornerShape(AstryxRadius.page),
 )
 
@@ -115,10 +109,27 @@ fun KVTubeTheme(
     val colorScheme = tokens.toScheme(dark = darkTheme || isAmoled)
 
     val view = LocalView.current
+    val context = LocalContext.current
     val isDarkSurface = darkTheme || isAmoled
+
+    val reduceMotion = remember(context, view.isInEditMode) {
+        if (view.isInEditMode) {
+            false
+        } else {
+            runCatching {
+                Settings.Global.getFloat(
+                    context.contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f
+                ) == 0f
+            }.getOrDefault(false)
+        }
+    }
+
     if (!view.isInEditMode) {
         SideEffect {
-            val window = (view.context as Activity).window
+            val activity = view.context as? Activity ?: return@SideEffect
+            val window = activity.window
             @Suppress("DEPRECATION")
             window.statusBarColor = Color.Transparent.toArgb()
             @Suppress("DEPRECATION")
@@ -134,6 +145,8 @@ fun KVTubeTheme(
         LocalAstryx provides tokens,
         LocalIsDarkGlassTheme provides isDarkSurface,
         LocalIsAmoledGlassTheme provides isAmoled,
+        LocalReduceMotion provides reduceMotion,
+        LocalReduceTransparency provides false,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -144,6 +157,6 @@ fun KVTubeTheme(
     }
 }
 
-/** Convenience accessor for the raw Astryx tokens inside composables. */
+/** Convenience accessor for the semantic tokens inside composables. */
 val astryx: AstryxColors
     @Composable get() = LocalAstryx.current

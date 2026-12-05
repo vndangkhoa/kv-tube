@@ -12,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.kvtube.android.ui.theme.LocalAstryx
+import com.kvtube.android.ui.theme.appleHoverFocus
 
 @Composable
 fun SubscribeButton(
@@ -19,39 +21,42 @@ fun SubscribeButton(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalAstryx.current
     if (isSubscribed) {
         Button(
             onClick = onToggle,
-            modifier = modifier.heightIn(min = 36.dp),
+            modifier = modifier
+                .heightIn(min = 44.dp)
+                .appleHoverFocus(CircleShape),
             shape = CircleShape,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            border = BorderStroke(0.5.dp, tokens.borderEmphasized),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurface
+                containerColor = tokens.backgroundElevated,
+                contentColor = tokens.textPrimary
             )
         ) {
             Text(
                 text = "Subscribed",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
             )
         }
     } else {
         Button(
             onClick = onToggle,
-            modifier = modifier.heightIn(min = 36.dp),
+            modifier = modifier
+                .heightIn(min = 44.dp)
+                .appleHoverFocus(CircleShape),
             shape = CircleShape,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
+                containerColor = tokens.accent,
+                contentColor = tokens.onAccent
             )
         ) {
             Text(
                 text = "Subscribe",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
             )
         }
     }

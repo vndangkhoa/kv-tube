@@ -15,7 +15,7 @@ fun VideoGrid(
     onVideoClick: (String) -> Unit,
     onChannelClick: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
 ) {
     LazyVerticalGrid(
         columns = rememberVideoGridCells(),

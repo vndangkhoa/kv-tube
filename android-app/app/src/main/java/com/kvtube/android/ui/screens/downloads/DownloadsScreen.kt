@@ -3,6 +3,7 @@ package com.kvtube.android.ui.screens.downloads
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,11 +33,8 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -55,8 +54,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,14 +66,22 @@ import com.kvtube.android.data.local.DownloadedVideoEntity
 import com.kvtube.android.data.model.DownloadProgress
 import com.kvtube.android.data.model.DownloadStatus
 import com.kvtube.android.data.model.SortCriteria
+import com.kvtube.android.ui.components.AppleEmptyState
+import com.kvtube.android.ui.components.AppleGroupedCard
+import com.kvtube.android.ui.components.AppleIconBadge
+import com.kvtube.android.ui.components.ApplePreviewThumbnailArt
+import com.kvtube.android.ui.components.AppleSectionHeader
 import com.kvtube.android.ui.components.CenteredContent
 import com.kvtube.android.ui.components.DurationBadge
-import com.kvtube.android.ui.components.rememberRowGridCells
+import com.kvtube.android.ui.components.LoadingSpinner
 import com.kvtube.android.ui.components.SearchBar
+import com.kvtube.android.ui.components.rememberRowGridCells
 import com.kvtube.android.ui.navigation.Screen
-import com.kvtube.android.ui.theme.YTBrandRed
+import com.kvtube.android.ui.theme.AstryxRadius
+import com.kvtube.android.ui.theme.LocalAstryx
+import com.kvtube.android.ui.theme.LocalGlassChromeInsets
+import com.kvtube.android.ui.theme.appleHoverFocus
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(
     navController: NavController,
@@ -82,31 +89,41 @@ fun DownloadsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
-    // Delete confirmation dialog
     uiState.videoToDelete?.let { video ->
+        val tokens = LocalAstryx.current
         AlertDialog(
             onDismissRequest = { viewModel.dismissDeleteConfirmation() },
-            title = { Text("Delete download") },
-            text = { Text("Delete \"${video.title}\"? This video will be removed from your device.") },
+            containerColor = tokens.backgroundCard,
+            titleContentColor = tokens.textPrimary,
+            textContentColor = tokens.textSecondary,
+            title = { Text("Delete download", style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Text(
+                    "Delete \"${video.title}\"? This video will be removed from your device.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
             confirmButton = {
                 TextButton(onClick = { viewModel.deleteVideo(video.videoId) }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    Text("Delete", color = tokens.error, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { viewModel.dismissDeleteConfirmation() }) {
-                    Text("Cancel")
+                    Text("Cancel", color = tokens.textPrimary)
                 }
             }
         )
     }
 
-    // Rename dialog
     uiState.videoToRename?.let { video ->
         var newName by remember { mutableStateOf(video.title) }
+        val tokens = LocalAstryx.current
         AlertDialog(
             onDismissRequest = { viewModel.dismissRenameDialog() },
-            title = { Text("Rename") },
+            containerColor = tokens.backgroundCard,
+            titleContentColor = tokens.textPrimary,
+            title = { Text("Rename", style = MaterialTheme.typography.titleMedium) },
             text = {
                 OutlinedTextField(
                     value = newName,
@@ -117,202 +134,180 @@ fun DownloadsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { viewModel.renameVideo(video.videoId, newName) }) {
-                    Text("Save", fontWeight = FontWeight.Bold)
+                    Text("Save", fontWeight = FontWeight.Bold, color = tokens.info)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { viewModel.dismissRenameDialog() }) {
-                    Text("Cancel")
+                    Text("Cancel", color = tokens.textPrimary)
                 }
             }
         )
     }
 
-    val chromeInsets = com.kvtube.android.ui.theme.LocalGlassChromeInsets.current
-    CenteredContent(modifier = Modifier.background(MaterialTheme.colorScheme.background)) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(top = chromeInsets.calculateTopPadding())
-    ) {
-        // Storage Card (YouTube Mobile Style)
-        val totalBytes = uiState.downloads.sumOf { it.fileSize }
-        val activeCount = uiState.activeProgress.values.count {
-            it.status != DownloadStatus.COMPLETED &&
-                it.status != DownloadStatus.ERROR &&
-                it.status != DownloadStatus.CANCELLED
-        }
-        Surface(
+    DownloadsScreenContent(
+        uiState = uiState,
+        onSearchQueryChanged = { viewModel.onSearchQueryChanged(it) },
+        onSortChanged = { viewModel.onSortChanged(it) },
+        onPlay = { video -> navController.navigate(Screen.LocalWatch.createRoute(video.videoId)) },
+        onDelete = { video -> viewModel.showDeleteConfirmation(video) },
+        onRename = { video -> viewModel.showRenameDialog(video) },
+        onCancel = { video -> viewModel.cancelDownload(video.videoId) }
+    )
+}
+
+@Composable
+fun DownloadsScreenContent(
+    uiState: DownloadsUiState,
+    onSearchQueryChanged: (String) -> Unit,
+    onSortChanged: (SortCriteria) -> Unit,
+    onPlay: (DownloadedVideoEntity) -> Unit,
+    onDelete: (DownloadedVideoEntity) -> Unit,
+    onRename: (DownloadedVideoEntity) -> Unit,
+    onCancel: (DownloadedVideoEntity) -> Unit
+) {
+    val chromeInsets = LocalGlassChromeInsets.current
+    val tokens = LocalAstryx.current
+
+    CenteredContent(modifier = Modifier.background(tokens.backgroundBody)) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
+                .fillMaxSize()
+                .padding(top = chromeInsets.calculateTopPadding())
         ) {
-            Row(
+            val totalBytes = uiState.downloads.sumOf { it.fileSize }
+            val activeCount = uiState.activeProgress.values.count {
+                it.status != DownloadStatus.COMPLETED &&
+                    it.status != DownloadStatus.ERROR &&
+                    it.status != DownloadStatus.CANCELLED
+            }
+
+            // Storage summary card
+            AppleGroupedCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(AstryxRadius.card)
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DownloadForOffline,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = if (uiState.downloads.isEmpty()) "No downloaded videos yet"
-                        else "${uiState.downloads.size} videos available offline",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        AppleIconBadge(
+                            icon = Icons.Outlined.DownloadForOffline,
+                            tint = Color.White,
+                            containerColor = tokens.success,
+                            size = 34.dp,
+                            iconSize = 18.dp
+                        )
+                        Column {
+                            Text(
+                                text = if (uiState.downloads.isEmpty()) "No downloaded videos yet"
+                                else "${uiState.downloads.size} video${if (uiState.downloads.size == 1) "" else "s"} offline",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = tokens.textPrimary
+                            )
+                            Text(
+                                text = if (activeCount > 0) "$activeCount downloading · ${formatFileSize(totalBytes)}"
+                                else "Using ${formatFileSize(totalBytes)} on device",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                color = tokens.textSecondary
+                            )
+                        }
+                    }
+
                     if (activeCount > 0) {
                         LinearProgressIndicator(
                             modifier = Modifier
-                                .padding(end = 10.dp)
-                                .size(width = 42.dp, height = 4.dp)
-                                .clip(RoundedCornerShape(2.dp)),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-                        )
-                        Text(
-                            text = "$activeCount active",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.primary
+                                .size(width = 54.dp, height = 5.dp)
+                                .clip(CircleShape),
+                            color = tokens.accentCrimsonTint,
+                            trackColor = tokens.backgroundElevated
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = formatFileSize(totalBytes),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            }
+
+            SearchBar(
+                query = uiState.searchQuery,
+                onQueryChange = onSearchQueryChanged,
+                onSearch = {},
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                placeholder = "Search downloads"
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppleSectionHeader(
+                    title = "Available Offline",
+                    trailing = {
+                        SortButton(
+                            currentSort = uiState.sortCriteria,
+                            ascending = uiState.sortAscending,
+                            onSortSelected = onSortChanged
+                        )
+                    }
+                )
+            }
+
+            when {
+                uiState.isLoading -> {
+                    LoadingSpinner(
+                        fullScreen = true,
+                        text = "Loading downloads…",
+                        modifier = Modifier.padding(bottom = chromeInsets.calculateBottomPadding())
                     )
                 }
-            }
-        }
 
-        // Search bar
-        SearchBar(
-            query = uiState.searchQuery,
-            onQueryChange = { viewModel.onSearchQueryChanged(it) },
-            onSearch = {},
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-            placeholder = "Search downloads"
-        )
-
-        // Sort header row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Available offline",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            SortButton(
-                currentSort = uiState.sortCriteria,
-                ascending = uiState.sortAscending,
-                onSortSelected = { viewModel.onSortChanged(it) }
-            )
-        }
-
-        // Downloads List
-        when {
-            uiState.isLoading -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Loading downloads...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                uiState.downloads.isEmpty() -> {
+                    AppleEmptyState(
+                        icon = Icons.Outlined.DownloadForOffline,
+                        title = if (uiState.searchQuery.isNotBlank()) "No matching downloads"
+                        else "No downloaded videos",
+                        subtitle = "Videos you save for offline viewing will appear here.",
+                        modifier = Modifier.padding(bottom = chromeInsets.calculateBottomPadding())
+                    )
                 }
-            }
 
-            uiState.downloads.isEmpty() -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(horizontal = 32.dp)
+                else -> {
+                    LazyVerticalGrid(
+                        columns = rememberRowGridCells(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 6.dp,
+                            bottom = chromeInsets.calculateBottomPadding() + 16.dp
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.size(56.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Outlined.DownloadForOffline,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
+                        items(uiState.downloads, key = { it.videoId }) { video ->
+                            DownloadListItem(
+                                video = video,
+                                progress = uiState.activeProgress[video.videoId],
+                                onPlay = { onPlay(video) },
+                                onDelete = { onDelete(video) },
+                                onRename = { onRename(video) },
+                                onCancel = { onCancel(video) }
+                            )
                         }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = if (uiState.searchQuery.isNotBlank()) "No matching downloads"
-                            else "No downloaded videos",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Videos you download will appear here for offline viewing",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-
-            else -> {
-                LazyVerticalGrid(
-                    columns = rememberRowGridCells(),
-                    contentPadding = PaddingValues(
-                        start = 14.dp,
-                        end = 14.dp,
-                        top = 4.dp,
-                        bottom = chromeInsets.calculateBottomPadding() + 12.dp
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(uiState.downloads, key = { it.videoId }) { video ->
-                        DownloadListItem(
-                            video = video,
-                            progress = uiState.activeProgress[video.videoId],
-                            onPlay = { navController.navigate(Screen.LocalWatch.createRoute(video.videoId)) },
-                            onDelete = { viewModel.showDeleteConfirmation(video) },
-                            onRename = { viewModel.showRenameDialog(video) },
-                            onCancel = { viewModel.cancelDownload(video.videoId) }
-                        )
                     }
                 }
             }
         }
-    }
     }
 }
 
@@ -331,68 +326,79 @@ private fun DownloadListItem(
         progress.status != DownloadStatus.ERROR &&
         progress.status != DownloadStatus.CANCELLED
 
+    val tokens = LocalAstryx.current
     var showMenu by remember { mutableStateOf(false) }
+    val cardShape = RoundedCornerShape(AstryxRadius.container)
+    val thumbShape = RoundedCornerShape(10.dp)
 
-    Card(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(cardShape)
+            .appleHoverFocus(cardShape)
             .combinedClickable(
                 onClick = { if (!isDownloading) onPlay() },
                 onLongClick = { if (!isDownloading) onRename() }
             ),
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        )
+        shape = cardShape,
+        color = tokens.backgroundCard,
+        border = BorderStroke(0.5.dp, tokens.border)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(8.dp),
+                .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Thumbnail
             Box(
                 modifier = Modifier
-                    .width(114.dp)
+                    .width(120.dp)
                     .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF272727))
+                    .clip(thumbShape)
+                    .background(Color.Black)
+                    .border(0.5.dp, tokens.border, thumbShape)
             ) {
-                val thumbUrl = when {
-                    video.thumbnail.startsWith("http") -> video.thumbnail
-                    video.videoId.isNotBlank() -> com.kvtube.android.data.local.ThumbnailRouter.video(video.videoId, "mqdefault")
-                    else -> ""
+                if (LocalInspectionMode.current) {
+                    ApplePreviewThumbnailArt(
+                        seed = video.videoId.ifBlank { video.title },
+                        modifier = Modifier.fillMaxSize(),
+                        showPlayMark = false
+                    )
+                } else {
+                    val thumbUrl = when {
+                        video.thumbnail.startsWith("http") -> video.thumbnail
+                        video.videoId.isNotBlank() -> com.kvtube.android.data.local.ThumbnailRouter.video(video.videoId, "mqdefault")
+                        else -> ""
+                    }
+                    AsyncImage(
+                        model = thumbUrl,
+                        contentDescription = video.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
                 }
-
-                AsyncImage(
-                    model = thumbUrl,
-                    contentDescription = video.title,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
 
                 if (video.duration.isNotBlank()) {
                     DurationBadge(
                         duration = video.duration,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(4.dp)
+                            .padding(5.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
-            // Metadata
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = video.title,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 18.sp
                     ),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = tokens.textPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -401,74 +407,82 @@ private fun DownloadListItem(
 
                 Text(
                     text = video.channelTitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tokens.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(5.dp))
 
                 if (isDownloading && progress != null) {
                     LinearProgressIndicator(
-                        progress = { progress.percent / 100f },
+                        progress = { (progress.percent / 100f).coerceIn(0f, 1f) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(2.dp)),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+                            .height(4.dp)
+                            .clip(CircleShape),
+                        color = tokens.accentCrimsonTint,
+                        trackColor = tokens.backgroundElevated
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "${progress.percent}% • ${progress.speed.ifEmpty { "Downloading..." }}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                        color = MaterialTheme.colorScheme.primary
+                        text = "${progress.percent}% • ${progress.speed.ifEmpty { "Downloading…" }}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = tokens.accentCrimsonTint
                     )
                 } else {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MaterialTheme.colorScheme.background
+                            shape = RoundedCornerShape(6.dp),
+                            color = tokens.backgroundElevated
                         ) {
                             Text(
                                 text = video.quality.ifBlank { "HD" },
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = tokens.textPrimary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                         Text(
                             text = formatFileSize(video.fileSize),
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = tokens.textTertiary
                         )
                     }
                 }
             }
 
-            // 3-dot Action Menu
             Box {
                 if (isDownloading) {
-                    IconButton(onClick = onCancel, modifier = Modifier.size(32.dp)) {
+                    IconButton(
+                        onClick = onCancel,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .appleHoverFocus(CircleShape)
+                    ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
-                            contentDescription = "Cancel",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            contentDescription = "Cancel download",
+                            tint = tokens.textSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                 } else {
-                    IconButton(onClick = { showMenu = true }, modifier = Modifier.size(32.dp)) {
+                    IconButton(
+                        onClick = { showMenu = true },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .appleHoverFocus(CircleShape)
+                    ) {
                         Icon(
                             imageVector = Icons.Filled.MoreVert,
                             contentDescription = "Options",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            tint = tokens.textSecondary,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
 
@@ -493,8 +507,8 @@ private fun DownloadListItem(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Delete from device", color = MaterialTheme.colorScheme.error) },
-                            leadingIcon = { Icon(Icons.Filled.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                            text = { Text("Delete from device", color = tokens.error) },
+                            leadingIcon = { Icon(Icons.Filled.Delete, null, tint = tokens.error) },
                             onClick = {
                                 showMenu = false
                                 onDelete()
@@ -514,32 +528,39 @@ private fun SortButton(
     onSortSelected: (SortCriteria) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val tokens = LocalAstryx.current
 
     Box {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        Box(
+            modifier = Modifier
+                .heightIn(min = 44.dp)
+                .clip(CircleShape)
+                .appleHoverFocus(CircleShape)
+                .clickable { expanded = true },
+            contentAlignment = Alignment.Center
         ) {
-            Row(
-                modifier = Modifier
-                    .clickable { expanded = true }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            Surface(
+                shape = CircleShape,
+                color = tokens.backgroundCard,
+                border = BorderStroke(0.5.dp, tokens.border)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Sort,
-                    contentDescription = "Sort",
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = currentSort.label,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Medium
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Sort,
+                        contentDescription = "Sort",
+                        modifier = Modifier.size(16.dp),
+                        tint = tokens.textPrimary
+                    )
+                    Text(
+                        text = currentSort.label,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = tokens.textPrimary
+                    )
+                }
             }
         }
 
@@ -547,7 +568,7 @@ private fun SortButton(
             expanded = expanded,
             onDismissRequest = { expanded = false }
         ) {
-            SortCriteria.values().toList().forEach { criteria ->
+            SortCriteria.entries.forEach { criteria ->
                 DropdownMenuItem(
                     text = {
                         Row {
@@ -555,7 +576,8 @@ private fun SortButton(
                             if (currentSort == criteria) {
                                 Text(
                                     text = if (ascending) " ↑" else " ↓",
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = tokens.info,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }

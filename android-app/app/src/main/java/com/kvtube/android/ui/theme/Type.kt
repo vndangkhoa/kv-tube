@@ -9,10 +9,10 @@ import androidx.compose.ui.unit.sp
 import com.kvtube.android.R
 
 /**
- * Astryx neutral typography: Figtree (body + headings), scale base 14sp with a
- * 1.2 ratio → 11.7 / 14 / 16.8 / 20.2 / 24.2 / 29 / 34.9. Figtree has no
- * Vietnamese glyphs, so accented Vietnamese letters fall back per-glyph to the
- * system sans (Roboto) — the same fallback chain Astryx declares for the web.
+ * Apple Dynamic Type proportions paired with Figtree (with Roboto per-glyph
+ * fallback for Vietnamese diacritics).
+ *
+ * Enforces an 11sp floor across every scale role and SF-Pro optical tracking.
  */
 val FigtreeFamily = FontFamily(
     Font(R.font.figtree_regular, FontWeight.Normal),
@@ -24,28 +24,33 @@ val FigtreeFamily = FontFamily(
 @Suppress("unused")
 val RobotoFamily = FigtreeFamily // legacy alias used across the app
 
-private fun style(size: Double, weight: FontWeight, line: Double = size * 1.4) = TextStyle(
+private fun style(
+    size: Double,
+    weight: FontWeight,
+    line: Double,
+    tracking: Double = 0.0
+) = TextStyle(
     fontFamily = FigtreeFamily,
     fontWeight = weight,
     fontSize = size.sp,
     lineHeight = line.sp,
-    letterSpacing = 0.sp
+    letterSpacing = tracking.sp
 )
 
 val Typography = Typography(
-    displayLarge = style(41.8, FontWeight.Bold, 50.0),
-    displayMedium = style(34.9, FontWeight.Bold, 42.0),
-    displaySmall = style(29.0, FontWeight.Bold, 36.0),
-    headlineLarge = style(29.0, FontWeight.Bold, 36.0),
-    headlineMedium = style(24.2, FontWeight.Bold, 30.0),
-    headlineSmall = style(20.2, FontWeight.Bold, 26.0),
-    titleLarge = style(20.2, FontWeight.Bold, 26.0),
-    titleMedium = style(14.0, FontWeight.SemiBold, 20.0),
-    titleSmall = style(12.0, FontWeight.SemiBold, 16.0),
-    bodyLarge = style(16.8, FontWeight.Normal, 24.0),
-    bodyMedium = style(14.0, FontWeight.Normal, 20.0),
-    bodySmall = style(12.0, FontWeight.Normal, 16.0),
-    labelLarge = style(14.0, FontWeight.SemiBold, 20.0),
-    labelMedium = style(12.0, FontWeight.Medium, 16.0),
-    labelSmall = style(11.0, FontWeight.Medium, 16.0)
+    displayLarge = style(34.0, FontWeight.Bold, 41.0, tracking = -0.40),
+    displayMedium = style(28.0, FontWeight.Bold, 34.0, tracking = -0.35),
+    displaySmall = style(22.0, FontWeight.Bold, 28.0, tracking = -0.26),
+    headlineLarge = style(34.0, FontWeight.Bold, 41.0, tracking = -0.40),
+    headlineMedium = style(28.0, FontWeight.Bold, 34.0, tracking = -0.35),
+    headlineSmall = style(22.0, FontWeight.Bold, 28.0, tracking = -0.26),
+    titleLarge = style(22.0, FontWeight.Bold, 28.0, tracking = -0.26),
+    titleMedium = style(17.0, FontWeight.SemiBold, 22.0, tracking = -0.30),
+    titleSmall = style(15.0, FontWeight.SemiBold, 20.0, tracking = -0.20),
+    bodyLarge = style(17.0, FontWeight.Normal, 22.0, tracking = -0.30),
+    bodyMedium = style(15.0, FontWeight.Normal, 20.0, tracking = -0.20),
+    bodySmall = style(13.0, FontWeight.Normal, 18.0, tracking = -0.08),
+    labelLarge = style(15.0, FontWeight.SemiBold, 20.0, tracking = -0.15),
+    labelMedium = style(12.0, FontWeight.Medium, 16.0, tracking = 0.0),
+    labelSmall = style(11.0, FontWeight.Medium, 14.0, tracking = 0.06)
 )

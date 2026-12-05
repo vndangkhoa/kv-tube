@@ -11,29 +11,32 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subscriptions
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -48,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,15 +60,28 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import com.kvtube.android.data.model.VideoData
+import com.kvtube.android.ui.adaptive.LocalWindowState
+import com.kvtube.android.ui.adaptive.NavigationLayout
+import com.kvtube.android.ui.adaptive.WidthClass
+import com.kvtube.android.ui.components.AppleEmptyState
+import com.kvtube.android.ui.components.AppleGroupedCard
+import com.kvtube.android.ui.components.AppleIconBadge
+import com.kvtube.android.ui.components.AppleInsetDivider
+import com.kvtube.android.ui.components.AppleLargeTitleHeader
+import com.kvtube.android.ui.components.ApplePreviewThumbnailArt
+import com.kvtube.android.ui.components.AppleSectionHeader
 import com.kvtube.android.ui.components.CenteredContent
 import com.kvtube.android.ui.components.DurationBadge
 import com.kvtube.android.ui.components.LoadingSpinner
 import com.kvtube.android.ui.components.MaxReadableWidthDp
+import com.kvtube.android.ui.components.VideoCard
 import com.kvtube.android.ui.navigation.Screen
 import com.kvtube.android.ui.navigation.TabReselect
 import com.kvtube.android.ui.theme.AstryxRadius
 import com.kvtube.android.ui.theme.LocalAstryx
+import com.kvtube.android.ui.theme.LocalGlassChromeInsets
 import com.kvtube.android.ui.theme.YTBrandRed
+import com.kvtube.android.ui.theme.appleHoverFocus
 
 @Composable
 fun LibraryScreen(
@@ -72,225 +89,325 @@ fun LibraryScreen(
     viewModel: LibraryViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-
-    if (uiState.isLoading) {
-        LoadingSpinner(fullScreen = true, text = "Loading your library...")
-        return
-    }
-
     val listState = rememberLazyListState()
-    val astryxColors = LocalAstryx.current
-    val chromeInsets = com.kvtube.android.ui.theme.LocalGlassChromeInsets.current
 
-    // Re-tapping the active tab scrolls back to the top
     LaunchedEffect(Unit) {
         TabReselect.events.collect { route ->
             if (route == Screen.Library.route) listState.scrollToItem(0)
         }
     }
 
-    CenteredContent(maxWidth = MaxReadableWidthDp.dp) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = chromeInsets.calculateTopPadding() + 12.dp,
-                bottom = chromeInsets.calculateBottomPadding() + 24.dp
-            )
-        ) {
-            // Profile / Server status card
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { navController.navigate(Screen.Settings.route) },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    LibraryScreenContent(
+        uiState = uiState,
+        onOpenSettings = { navController.navigate(Screen.Settings.route) },
+        onOpenHistory = { navController.navigate(Screen.History.route) },
+        onOpenSubscriptions = { navController.navigate(Screen.Subscriptions.route) },
+        onOpenDownloads = { navController.navigate(Screen.Downloads.route) },
+        onVideoClick = { videoId -> navController.navigate(Screen.Watch.createRoute(videoId)) },
+        onChannelClick = { channelId -> navController.navigate(Screen.Channel.createRoute(channelId)) }
+    )
+}
+
+@Composable
+fun LibraryScreenContent(
+    uiState: LibraryUiState,
+    onOpenSettings: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenSubscriptions: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onVideoClick: (String) -> Unit,
+    onChannelClick: (String) -> Unit = {}
+) {
+    if (uiState.isLoading) {
+        LoadingSpinner(fullScreen = true, text = "Loading your library…")
+        return
+    }
+
+    val windowState = LocalWindowState.current
+    val chromeInsets = LocalGlassChromeInsets.current
+    val tokens = LocalAstryx.current
+    val isTwoPane = windowState.widthClass == WidthClass.Expanded
+    val showLargeTitle = windowState.navigationLayout != NavigationLayout.CollapsibleSidebar
+
+    if (isTwoPane) {
+        // Tablet & Desktop 2-pane Library: leading account + shortcuts column, trailing history grid
+        CenteredContent {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = chromeInsets.calculateTopPadding() + 12.dp,
+                        bottom = chromeInsets.calculateBottomPadding() + 20.dp
                     ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
+                horizontalArrangement = Arrangement.spacedBy(24.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(340.dp)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = YTBrandRed,
-                            modifier = Modifier.size(52.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Person,
-                                    contentDescription = "User",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(30.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "KV-Tube",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = uiState.serverDomain.ifBlank { "No server configured" },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Surface(
-                                shape = CircleShape,
-                                color = if (uiState.hasToken) {
-                                    astryxColors.success.copy(alpha = 0.14f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                },
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (uiState.hasToken) astryxColors.success.copy(alpha = 0.35f)
-                                    else MaterialTheme.colorScheme.outlineVariant
-                                )
-                            ) {
-                                Text(
-                                    text = if (uiState.hasToken) "Account synced" else "Guest mode",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (uiState.hasToken) astryxColors.success
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = "Open Settings",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    AccountStatusHeroCard(
+                        serverDomain = uiState.serverDomain,
+                        hasToken = uiState.hasToken,
+                        onClick = onOpenSettings
+                    )
+                    LibraryDestinationsGroup(
+                        historyCount = uiState.history.size,
+                        onOpenHistory = onOpenHistory,
+                        onOpenSubscriptions = onOpenSubscriptions,
+                        onOpenDownloads = onOpenDownloads,
+                        onOpenSettings = onOpenSettings
+                    )
                 }
-            }
 
-            // Recent watch history horizontal shelf
-            if (uiState.history.isNotEmpty()) {
-                item {
-                    Spacer(modifier = Modifier.height(20.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .clickable { navController.navigate(Screen.History.route) },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Recent history",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "See all",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = "See all history",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    AppleSectionHeader(
+                        title = "Recent Watch History",
+                        actionLabel = if (uiState.history.isNotEmpty()) "See All" else null,
+                        onActionClick = if (uiState.history.isNotEmpty()) onOpenHistory else null
+                    )
                     Spacer(modifier = Modifier.height(10.dp))
-
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(uiState.history.take(10), key = { "lib_hist_${it.id}" }) { video ->
-                            RecentHistoryCard(
-                                video = video,
-                                onClick = { navController.navigate(Screen.Watch.createRoute(video.id)) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Unified Library destinations group card
-            item {
-                Spacer(modifier = Modifier.height(20.dp))
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
-                ) {
-                    Column {
-                        LibraryDestinationRow(
+                    if (uiState.history.isEmpty()) {
+                        AppleEmptyState(
                             icon = Icons.Default.History,
-                            title = "History",
-                            subtitle = if (uiState.history.isEmpty()) {
-                                "Videos you watch will appear here"
-                            } else {
-                                "${uiState.history.size} watched video${if (uiState.history.size == 1) "" else "s"}"
-                            },
-                            onClick = { navController.navigate(Screen.History.route) }
+                            title = "No watch history yet",
+                            subtitle = "Videos you watch will appear here for quick access."
                         )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
-                        LibraryDestinationRow(
-                            icon = Icons.Default.Subscriptions,
-                            title = "Subscriptions",
-                            subtitle = "Latest videos from your channels",
-                            onClick = { navController.navigate(Screen.Subscriptions.route) }
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
-                        LibraryDestinationRow(
-                            icon = Icons.Default.Download,
-                            title = "Downloads",
-                            subtitle = "Watch downloaded videos offline",
-                            onClick = { navController.navigate(Screen.Downloads.route) }
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
-                        LibraryDestinationRow(
-                            icon = Icons.Default.Settings,
-                            title = "Settings",
-                            subtitle = "Server, Invidious token, region, theme & updates",
-                            onClick = { navController.navigate(Screen.Settings.route) }
-                        )
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 240.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(uiState.history.take(12), key = { "lib_grid_${it.id}" }) { video ->
+                                VideoCard(
+                                    video = video,
+                                    onVideoClick = onVideoClick,
+                                    onChannelClick = onChannelClick
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    } else {
+        // Mobile & Foldable single-column grouped layout
+        CenteredContent(maxWidth = MaxReadableWidthDp.dp) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    top = chromeInsets.calculateTopPadding() + 8.dp,
+                    bottom = chromeInsets.calculateBottomPadding() + 24.dp
+                )
+            ) {
+                if (showLargeTitle) {
+                    item {
+                        AppleLargeTitleHeader(
+                            title = "Library",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                item {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    AccountStatusHeroCard(
+                        serverDomain = uiState.serverDomain,
+                        hasToken = uiState.hasToken,
+                        onClick = onOpenSettings,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+
+                if (uiState.history.isNotEmpty()) {
+                    item {
+                        Spacer(modifier = Modifier.height(22.dp))
+                        AppleSectionHeader(
+                            title = "Recent History",
+                            actionLabel = "See All",
+                            onActionClick = onOpenHistory,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(uiState.history.take(10), key = { "lib_hist_${it.id}" }) { video ->
+                                RecentHistoryCard(
+                                    video = video,
+                                    onClick = { onVideoClick(video.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Spacer(modifier = Modifier.height(22.dp))
+                    Text(
+                        text = "COLLECTION",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.1.sp
+                        ),
+                        color = tokens.textTertiary,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                    )
+                    LibraryDestinationsGroup(
+                        historyCount = uiState.history.size,
+                        onOpenHistory = onOpenHistory,
+                        onOpenSubscriptions = onOpenSubscriptions,
+                        onOpenDownloads = onOpenDownloads,
+                        onOpenSettings = onOpenSettings,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountStatusHeroCard(
+    serverDomain: String,
+    hasToken: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalAstryx.current
+    AppleGroupedCard(
+        modifier = modifier.fillMaxWidth(),
+        onClick = onClick
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = YTBrandRed,
+                modifier = Modifier.size(52.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = "Account",
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "KV-Tube",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = tokens.textPrimary
+                )
+                Text(
+                    text = serverDomain.ifBlank { "No server configured" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = if (hasToken) {
+                        tokens.success.copy(alpha = 0.14f)
+                    } else {
+                        tokens.backgroundElevated
+                    },
+                    border = BorderStroke(
+                        0.5.dp,
+                        if (hasToken) tokens.success.copy(alpha = 0.38f) else tokens.border
+                    )
+                ) {
+                    Text(
+                        text = if (hasToken) "Account synced" else "Guest mode",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (hasToken) tokens.success else tokens.textSecondary,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = "Open Settings",
+                tint = tokens.textTertiary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun LibraryDestinationsGroup(
+    historyCount: Int,
+    onOpenHistory: () -> Unit,
+    onOpenSubscriptions: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalAstryx.current
+    AppleGroupedCard(modifier = modifier.fillMaxWidth()) {
+        LibraryDestinationRow(
+            icon = Icons.Default.History,
+            badgeTint = Color.White,
+            badgeBg = tokens.info,
+            title = "Watch History",
+            subtitle = if (historyCount == 0) {
+                "Videos you watch will appear here"
+            } else {
+                "$historyCount watched video${if (historyCount == 1) "" else "s"}"
+            },
+            onClick = onOpenHistory
+        )
+        AppleInsetDivider()
+        LibraryDestinationRow(
+            icon = Icons.Default.Subscriptions,
+            badgeTint = Color.White,
+            badgeBg = tokens.accentCrimsonFill,
+            title = "Subscriptions",
+            subtitle = "Latest uploads from your channels",
+            onClick = onOpenSubscriptions
+        )
+        AppleInsetDivider()
+        LibraryDestinationRow(
+            icon = Icons.Default.Download,
+            badgeTint = Color.White,
+            badgeBg = tokens.success,
+            title = "Downloads",
+            subtitle = "Watch downloaded videos offline",
+            onClick = onOpenDownloads
+        )
+        AppleInsetDivider()
+        LibraryDestinationRow(
+            icon = Icons.Default.Settings,
+            badgeTint = tokens.textPrimary,
+            badgeBg = tokens.backgroundElevated,
+            title = "Settings",
+            subtitle = "Server, token, region, theme & updates",
+            onClick = onOpenSettings
+        )
     }
 }
 
@@ -299,48 +416,55 @@ private fun RecentHistoryCard(
     video: VideoData,
     onClick: () -> Unit
 ) {
+    val tokens = LocalAstryx.current
+    val thumbShape = RoundedCornerShape(AstryxRadius.container)
     Column(
         modifier = Modifier
-            .width(168.dp)
-            .clip(RoundedCornerShape(AstryxRadius.container))
+            .width(176.dp)
+            .clip(thumbShape)
+            .appleHoverFocus(thumbShape)
             .clickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(AstryxRadius.container))
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .border(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                    RoundedCornerShape(AstryxRadius.container)
-                )
+                .clip(thumbShape)
+                .background(tokens.backgroundCard)
+                .border(0.5.dp, tokens.border, thumbShape)
         ) {
-            AsyncImage(
-                model = video.displayThumbnail,
-                contentDescription = video.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+            if (LocalInspectionMode.current) {
+                ApplePreviewThumbnailArt(
+                    seed = video.id.ifBlank { video.title },
+                    modifier = Modifier.fillMaxSize(),
+                    showPlayMark = false
+                )
+            } else {
+                AsyncImage(
+                    model = video.displayThumbnail,
+                    contentDescription = video.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             if (video.duration.isNotBlank()) {
                 DurationBadge(
                     duration = video.duration,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(5.dp)
+                        .padding(6.dp)
                 )
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = video.title.ifBlank { "Untitled" },
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 13.sp,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                lineHeight = 17.sp
+                lineHeight = 18.sp
             ),
-            color = MaterialTheme.colorScheme.onSurface,
+            color = tokens.textPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
@@ -348,8 +472,8 @@ private fun RecentHistoryCard(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = video.displayChannelTitle,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+                color = tokens.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -360,44 +484,42 @@ private fun RecentHistoryCard(
 @Composable
 private fun LibraryDestinationRow(
     icon: ImageVector,
+    badgeTint: Color,
+    badgeBg: Color,
     title: String,
     subtitle: String,
     onClick: () -> Unit
 ) {
+    val tokens = LocalAstryx.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 56.dp)
             .clickable(onClick = onClick)
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            shape = RoundedCornerShape(AstryxRadius.element),
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-            modifier = Modifier.size(40.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
+        AppleIconBadge(
+            icon = icon,
+            tint = badgeTint,
+            containerColor = badgeBg,
+            size = 34.dp,
+            iconSize = 18.dp,
+            contentDescription = title
+        )
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface
+                color = tokens.textPrimary
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = tokens.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -406,7 +528,7 @@ private fun LibraryDestinationRow(
         Icon(
             imageVector = Icons.Default.ChevronRight,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            tint = tokens.textTertiary,
             modifier = Modifier.size(20.dp)
         )
     }

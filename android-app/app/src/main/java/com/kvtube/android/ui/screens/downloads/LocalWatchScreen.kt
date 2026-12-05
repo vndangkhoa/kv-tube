@@ -4,6 +4,8 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,14 +18,17 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,14 +47,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.navigation.NavController
-import com.kvtube.android.ui.adaptive.LocalWindowState
 import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import androidx.navigation.NavController
+import com.kvtube.android.ui.adaptive.LocalWindowState
+import com.kvtube.android.ui.components.AppleEmptyState
+import com.kvtube.android.ui.components.AppleGroupedCard
 import com.kvtube.android.ui.components.LoadingSpinner
+import com.kvtube.android.ui.components.MaxReadableWidthDp
+import com.kvtube.android.ui.theme.AstryxRadius
+import com.kvtube.android.ui.theme.LiquidGlassVariant
+import com.kvtube.android.ui.theme.LocalAstryx
+import com.kvtube.android.ui.theme.liquidGlassFloating
 import kotlinx.coroutines.delay
 import java.io.File
 
@@ -61,21 +72,26 @@ fun LocalWatchScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val tokens = LocalAstryx.current
 
     LaunchedEffect(videoId) {
         viewModel.loadVideo(videoId)
     }
 
     if (uiState.isLoading) {
-        LoadingSpinner(fullScreen = true, text = "Loading offline video...")
+        LoadingSpinner(fullScreen = true, text = "Loading offline video…")
         return
     }
 
     val video = uiState.video
     if (video == null) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Video not found", color = MaterialTheme.colorScheme.error)
-        }
+        AppleEmptyState(
+            icon = Icons.Outlined.VideoLibrary,
+            title = "Video not found",
+            subtitle = "This downloaded file may have been removed.",
+            primaryActionLabel = "Go Back",
+            onPrimaryAction = { navController.popBackStack() }
+        )
         return
     }
 
@@ -93,7 +109,9 @@ fun LocalWatchScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (isFullscreen) Modifier else Modifier.navigationBarsPadding())
+            .background(tokens.backgroundBody)
+            .then(if (isFullscreen) Modifier else Modifier.navigationBarsPadding()),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (!isFullscreen) {
             Box(
@@ -106,63 +124,94 @@ fun LocalWatchScreen(
         val videoUri = video.contentUri?.let { Uri.parse(it) }
             ?: Uri.fromFile(File(video.filePath))
 
-        LocalExoPlayerView(
-            videoUri = videoUri,
-            isFullscreen = isFullscreen,
-            onFullscreenToggle = { isFullscreen = !isFullscreen },
-            onBackClick = { navController.popBackStack() },
-            onShareClick = {
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "video/*"
-                    putExtra(Intent.EXTRA_SUBJECT, video.title)
-                    putExtra(Intent.EXTRA_STREAM, videoUri)
-                }
-                context.startActivity(Intent.createChooser(shareIntent, "Share video"))
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
+        val playerShape = if (isWideWindow && !isFullscreen) RoundedCornerShape(16.dp) else RoundedCornerShape(0.dp)
+        Box(
+            modifier = Modifier
+                .then(
+                    if (isWideWindow && !isFullscreen) {
+                        Modifier
+                            .padding(horizontal = 24.dp, vertical = 16.dp)
+                            .widthIn(max = 960.dp)
+                    } else {
+                        Modifier.fillMaxWidth()
+                    }
+                )
+                .clip(playerShape)
+                .then(
+                    if (isWideWindow && !isFullscreen) Modifier.border(0.5.dp, tokens.border, playerShape)
+                    else Modifier
+                )
+        ) {
+            LocalExoPlayerView(
+                videoUri = videoUri,
+                isFullscreen = isFullscreen,
+                onFullscreenToggle = { isFullscreen = !isFullscreen },
+                onBackClick = { navController.popBackStack() },
+                onShareClick = {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "video/*"
+                        putExtra(Intent.EXTRA_SUBJECT, video.title)
+                        putExtra(Intent.EXTRA_STREAM, videoUri)
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Share video"))
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         if (!isFullscreen) {
-            Column(
+            AppleGroupedCard(
                 modifier = Modifier
+                    .widthIn(max = MaxReadableWidthDp.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                shape = RoundedCornerShape(AstryxRadius.card)
             ) {
-                Text(
-                    text = video.title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    maxLines = 2
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = video.channelTitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = video.quality,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
+                        text = video.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = tokens.textPrimary,
+                        maxLines = 2
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
                     Text(
-                        text = formatFileSize(video.fileSize),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = video.channelTitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.textSecondary
                     )
-                    if (video.duration.isNotBlank()) {
-                        Spacer(modifier = Modifier.width(8.dp))
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = tokens.backgroundElevated
+                        ) {
+                            Text(
+                                text = video.quality.ifBlank { "HD" },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = tokens.textPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                         Text(
-                            text = video.duration,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = formatFileSize(video.fileSize),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = tokens.textSecondary
                         )
+                        if (video.duration.isNotBlank()) {
+                            Text(
+                                text = "• ${video.duration}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                color = tokens.textSecondary
+                            )
+                        }
                     }
                 }
             }
@@ -251,24 +300,42 @@ private fun LocalExoPlayerView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBackClick) {
+            IconButton(
+                onClick = onBackClick,
+                modifier = Modifier
+                    .size(44.dp)
+                    .liquidGlassFloating(
+                        shape = CircleShape,
+                        variant = LiquidGlassVariant.Clear,
+                        enableRefraction = false
+                    )
+            ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",
                     tint = Color.White,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
             Spacer(modifier = Modifier.weight(1f))
-            IconButton(onClick = onShareClick) {
+            IconButton(
+                onClick = onShareClick,
+                modifier = Modifier
+                    .size(44.dp)
+                    .liquidGlassFloating(
+                        shape = CircleShape,
+                        variant = LiquidGlassVariant.Clear,
+                        enableRefraction = false
+                    )
+            ) {
                 Icon(
                     imageVector = Icons.Filled.Share,
                     contentDescription = "Share",
                     tint = Color.White,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

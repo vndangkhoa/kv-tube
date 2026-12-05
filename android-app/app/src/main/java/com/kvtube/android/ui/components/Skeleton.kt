@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -19,11 +20,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -32,11 +31,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
+import com.kvtube.android.ui.theme.AstryxRadius
+import com.kvtube.android.ui.theme.LocalAstryx
+import com.kvtube.android.ui.theme.LocalGlassChromeInsets
+import com.kvtube.android.ui.theme.LocalReduceMotion
 
 @Composable
 fun ShimmerEffect(
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalAstryx.current
+    val reduceMotion = LocalReduceMotion.current
+
+    if (reduceMotion) {
+        Box(modifier = modifier.background(tokens.skeleton))
+        return
+    }
+
     val transition = rememberInfiniteTransition(label = "shimmer")
     val translateAnim by transition.animateFloat(
         initialValue = 0f,
@@ -48,8 +59,8 @@ fun ShimmerEffect(
         label = "shimmer"
     )
 
-    val base = MaterialTheme.colorScheme.surfaceContainer
-    val highlight = MaterialTheme.colorScheme.surfaceVariant
+    val base = tokens.backgroundCard
+    val highlight = tokens.skeleton
     val brush = Brush.linearGradient(
         colors = listOf(base, highlight, base),
         start = Offset(translateAnim - 200f, 0f),
@@ -68,28 +79,30 @@ fun VideoCardSkeleton(modifier: Modifier = Modifier) {
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(AstryxRadius.container))
         ) {
             ShimmerEffect(modifier = Modifier.fillMaxSize())
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.Top
         ) {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
             ) {
                 ShimmerEffect(modifier = Modifier.fillMaxSize())
             }
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.9f)
-                        .height(14.dp)
+                        .height(15.dp)
                         .clip(RoundedCornerShape(4.dp))
                 ) {
                     ShimmerEffect(modifier = Modifier.fillMaxSize())
@@ -97,7 +110,7 @@ fun VideoCardSkeleton(modifier: Modifier = Modifier) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.6f)
+                        .fillMaxWidth(0.58f)
                         .height(12.dp)
                         .clip(RoundedCornerShape(4.dp))
                 ) {
@@ -113,15 +126,15 @@ fun CompactVideoRowSkeleton(modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top
     ) {
         Box(
             modifier = Modifier
                 .width(136.dp)
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(10.dp))
         ) {
             ShimmerEffect(modifier = Modifier.fillMaxSize())
         }
@@ -129,7 +142,7 @@ fun CompactVideoRowSkeleton(modifier: Modifier = Modifier) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.92f)
-                    .height(13.dp)
+                    .height(14.dp)
                     .clip(RoundedCornerShape(4.dp))
             ) {
                 ShimmerEffect(modifier = Modifier.fillMaxSize())
@@ -138,7 +151,7 @@ fun CompactVideoRowSkeleton(modifier: Modifier = Modifier) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.58f)
-                    .height(11.dp)
+                    .height(12.dp)
                     .clip(RoundedCornerShape(4.dp))
             ) {
                 ShimmerEffect(modifier = Modifier.fillMaxSize())
@@ -149,22 +162,22 @@ fun CompactVideoRowSkeleton(modifier: Modifier = Modifier) {
 
 @Composable
 fun VideoGridSkeleton() {
-    val chromeInsets = com.kvtube.android.ui.theme.LocalGlassChromeInsets.current
+    val chromeInsets = LocalGlassChromeInsets.current
     CenteredContent {
-    LazyVerticalGrid(
-        columns = rememberVideoGridCells(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 12.dp,
-            end = 12.dp,
-            top = 8.dp,
-            bottom = chromeInsets.calculateBottomPadding() + 12.dp
-        ),
-        horizontalArrangement = Arrangement.spacedBy(gridHorizontalSpacing()),
-        verticalArrangement = Arrangement.spacedBy(gridVerticalSpacing())
-    ) {
-        items(12) {
-            VideoCardSkeleton()
+        LazyVerticalGrid(
+            columns = rememberVideoGridCells(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 8.dp,
+                bottom = chromeInsets.calculateBottomPadding() + 16.dp
+            ),
+            horizontalArrangement = Arrangement.spacedBy(gridHorizontalSpacing()),
+            verticalArrangement = Arrangement.spacedBy(gridVerticalSpacing())
+        ) {
+            items(12) {
+                VideoCardSkeleton()
+            }
         }
-    }
     }
 }

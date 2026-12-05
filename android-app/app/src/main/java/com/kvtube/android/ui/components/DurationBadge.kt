@@ -1,6 +1,7 @@
 package com.kvtube.android.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -25,7 +26,7 @@ fun LiveBadge(modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .background(YTBrandRed, RoundedCornerShape(AstryxRadius.inner))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = 7.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -37,10 +38,12 @@ fun LiveBadge(modifier: Modifier = Modifier) {
         Text(
             text = "LIVE",
             color = Color.White,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.5.sp,
-            lineHeight = 14.sp
+            style = TextStyle(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.4.sp,
+                lineHeight = 14.sp
+            )
         )
     }
 }
@@ -51,13 +54,15 @@ fun DurationBadge(
     modifier: Modifier = Modifier
 ) {
     if (duration.isBlank()) return
+    val shape = RoundedCornerShape(AstryxRadius.inner)
     Box(
         modifier = modifier
             .background(
-                color = Color.Black.copy(alpha = 0.82f),
-                shape = RoundedCornerShape(AstryxRadius.inner)
+                color = Color.Black.copy(alpha = 0.78f),
+                shape = shape
             )
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .border(0.5.dp, Color.White.copy(alpha = 0.14f), shape)
+            .padding(horizontal = 7.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(

@@ -21,7 +21,7 @@ import kotlinx.coroutines.CancellationException
 /**
  * Material window width classes (Compact < 600dp, Medium 600–839dp, Expanded >= 840dp).
  * Layouts key off the *window* width, not the device type, so foldables
- * (fold/unfold), split-screen and tablets all re-lay out live.
+ * (fold/unfold), split-screen, tablets, and desktop windows all re-lay out live.
  */
 enum class WidthClass {
     Compact, Medium, Expanded;
@@ -39,6 +39,10 @@ enum class WidthClass {
 }
 
 enum class FoldPosture { Flat, Tabletop, Book }
+
+enum class DeviceFormFactor { Mobile, Foldable, Tablet, Desktop }
+
+enum class NavigationLayout { BottomTabBar, NavigationRail, CollapsibleSidebar }
 
 data class WindowState(
     val widthClass: WidthClass = WidthClass.Compact,
@@ -58,6 +62,27 @@ data class WindowState(
     val useNavigationRail get() = widthClass.isWide
     val isFoldablePortraitWatch get() = isWide && !isLandscape && !isBook
     val isLandscapeTwoPaneWatch get() = (isWide && isLandscape) || isBook
+
+    val formFactor: DeviceFormFactor
+        get() = when {
+            widthDp < 600 -> DeviceFormFactor.Mobile
+            widthDp in 600..839 || foldPosture != FoldPosture.Flat -> DeviceFormFactor.Foldable
+            widthDp in 840..1199 -> DeviceFormFactor.Tablet
+            else -> DeviceFormFactor.Desktop
+        }
+
+    val navigationLayout: NavigationLayout
+        get() = when (formFactor) {
+            DeviceFormFactor.Mobile -> NavigationLayout.BottomTabBar
+            DeviceFormFactor.Foldable -> NavigationLayout.NavigationRail
+            DeviceFormFactor.Tablet, DeviceFormFactor.Desktop -> NavigationLayout.CollapsibleSidebar
+        }
+
+    val sidebarExpandedByDefault: Boolean
+        get() = widthDp >= 960 && foldPosture == FoldPosture.Flat
+
+    val isDesktop: Boolean
+        get() = formFactor == DeviceFormFactor.Desktop
 }
 
 /** Current window width class. Provided once in MainActivity via [ProvideWidthClass]. */
@@ -65,6 +90,9 @@ val LocalWidthClass = compositionLocalOf { WidthClass.Compact }
 
 /** Full responsive window & fold posture state. Provided via [ProvideWidthClass]. */
 val LocalWindowState = compositionLocalOf { WindowState() }
+
+/** Actual rendered navigation sidebar/rail width in dp for dynamic grid sizing. */
+val LocalSidebarWidthDp = compositionLocalOf { 0 }
 
 /** Max readable content width on very large windows (centre content beyond this). */
 const val MaxContentWidthDp = 1280

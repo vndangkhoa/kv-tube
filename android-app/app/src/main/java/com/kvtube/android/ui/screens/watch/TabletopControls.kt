@@ -1,5 +1,6 @@
 package com.kvtube.android.ui.screens.watch
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -44,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,11 +54,13 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.kvtube.android.ui.theme.KVTubeTheme
+import com.kvtube.android.ui.theme.LocalAstryx
 import com.kvtube.android.ui.theme.YTBrandRed
+import com.kvtube.android.ui.theme.appleHoverFocus
 import kotlinx.coroutines.delay
 
 /**
- * YouTube-style Flex / Tabletop lower-half control sheet shown when a foldable
+ * Apple-styled Flex / Tabletop lower-half control sheet shown when a foldable
  * is half-opened horizontally, keeping the upper half unobstructed for video.
  */
 @Composable
@@ -171,7 +174,7 @@ fun TabletopVideoControls(
 }
 
 @Composable
-private fun TabletopVideoControlsBody(
+internal fun TabletopVideoControlsBody(
     title: String,
     channelName: String,
     isPlaying: Boolean,
@@ -192,10 +195,12 @@ private fun TabletopVideoControlsBody(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalAstryx.current
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        color = tokens.backgroundCard,
+        border = BorderStroke(0.5.dp, tokens.border)
     ) {
         Column(
             modifier = Modifier
@@ -210,37 +215,38 @@ private fun TabletopVideoControlsBody(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(width = 36.dp, height = 4.dp)
-                        .background(
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                            RoundedCornerShape(2.dp)
-                        )
+                        .size(width = 38.dp, height = 4.dp)
+                        .background(tokens.textTertiary.copy(alpha = 0.45f), CircleShape)
                 )
             }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                    .padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Video controls",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = "Video Controls",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = tokens.textPrimary
                 )
-                IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .appleHoverFocus(CircleShape)
+                ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
                         contentDescription = "Hide video controls",
-                        tint = MaterialTheme.colorScheme.onSurface
+                        tint = tokens.textSecondary
                     )
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            HorizontalDivider(thickness = 0.5.dp, color = tokens.border)
 
             Column(
                 modifier = Modifier
@@ -255,9 +261,8 @@ private fun TabletopVideoControlsBody(
                 ) {
                     Text(
                         text = title.ifBlank { "Now playing" },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = tokens.textPrimary,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -266,8 +271,8 @@ private fun TabletopVideoControlsBody(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = channelName,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -285,7 +290,7 @@ private fun TabletopVideoControlsBody(
                         Icon(
                             imageVector = Icons.Filled.SkipPrevious,
                             contentDescription = "Previous",
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = tokens.textPrimary,
                             modifier = Modifier.size(30.dp)
                         )
                     }
@@ -293,27 +298,34 @@ private fun TabletopVideoControlsBody(
                         Icon(
                             imageVector = Icons.Filled.Replay10,
                             contentDescription = "Rewind 10 seconds",
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = tokens.textPrimary,
                             modifier = Modifier.size(34.dp)
                         )
                     }
-                    IconButton(onClick = onPlayPause, modifier = Modifier.size(72.dp)) {
-                        Icon(
-                            imageVector = when {
-                                isEnded -> Icons.Filled.Replay
-                                isPlaying -> Icons.Filled.Pause
-                                else -> Icons.Filled.PlayArrow
-                            },
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(52.dp)
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = tokens.backgroundElevated,
+                        border = BorderStroke(0.5.dp, tokens.border),
+                        modifier = Modifier.size(68.dp)
+                    ) {
+                        IconButton(onClick = onPlayPause, modifier = Modifier.size(68.dp)) {
+                            Icon(
+                                imageVector = when {
+                                    isEnded -> Icons.Filled.Replay
+                                    isPlaying -> Icons.Filled.Pause
+                                    else -> Icons.Filled.PlayArrow
+                                },
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = tokens.textPrimary,
+                                modifier = Modifier.size(40.dp)
+                            )
+                        }
                     }
                     IconButton(onClick = onForward10, modifier = Modifier.size(52.dp)) {
                         Icon(
                             imageVector = Icons.Filled.Forward10,
                             contentDescription = "Forward 10 seconds",
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = tokens.textPrimary,
                             modifier = Modifier.size(34.dp)
                         )
                     }
@@ -327,7 +339,7 @@ private fun TabletopVideoControlsBody(
                         Icon(
                             imageVector = Icons.Filled.SkipNext,
                             contentDescription = "Next video",
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = tokens.textPrimary,
                             modifier = Modifier.size(30.dp)
                         )
                     }
@@ -346,24 +358,24 @@ private fun TabletopVideoControlsBody(
                 ) {
                     Text(
                         text = positionLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = tokens.textSecondary
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onToggleMute, modifier = Modifier.size(34.dp)) {
+                        IconButton(onClick = onToggleMute, modifier = Modifier.size(44.dp)) {
                             Icon(
                                 imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff
                                 else Icons.AutoMirrored.Filled.VolumeUp,
                                 contentDescription = if (isMuted) "Unmute" else "Mute",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = tokens.textSecondary,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
-                        IconButton(onClick = onFullscreen, modifier = Modifier.size(34.dp)) {
+                        IconButton(onClick = onFullscreen, modifier = Modifier.size(44.dp)) {
                             Icon(
                                 imageVector = Icons.Filled.Fullscreen,
                                 contentDescription = "Fullscreen",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = tokens.textSecondary,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -377,7 +389,7 @@ private fun TabletopVideoControlsBody(
                     colors = SliderDefaults.colors(
                         thumbColor = YTBrandRed,
                         activeTrackColor = YTBrandRed,
-                        inactiveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+                        inactiveTrackColor = tokens.textTertiary.copy(alpha = 0.25f)
                     )
                 )
             }

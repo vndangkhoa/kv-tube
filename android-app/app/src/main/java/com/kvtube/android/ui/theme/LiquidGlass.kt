@@ -16,6 +16,12 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -31,7 +37,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -131,6 +141,13 @@ class LiquidGlassBackdropState(val graphicsLayer: GraphicsLayer) {
     }
 }
 
+enum class LiquidGlassVariant {
+    /** Standard legible frosted surface for bars, sidebars, toolbars, and mini-player. */
+    Regular,
+    /** Highly translucent glass for controls floating directly over video/media. */
+    Clear,
+}
+
 val LocalLiquidGlassBackdrop = androidx.compose.runtime.staticCompositionLocalOf<LiquidGlassBackdropState?> { null }
 val LocalLiquidGlassLightAngle = androidx.compose.runtime.staticCompositionLocalOf<State<Float>> {
     mutableFloatStateOf(DEFAULT_LIGHT_ANGLE_DEG)
@@ -138,18 +155,22 @@ val LocalLiquidGlassLightAngle = androidx.compose.runtime.staticCompositionLocal
 val LocalGlassChromeInsets = androidx.compose.runtime.compositionLocalOf { PaddingValues(0.dp) }
 val LocalIsDarkGlassTheme = androidx.compose.runtime.staticCompositionLocalOf { true }
 val LocalIsAmoledGlassTheme = androidx.compose.runtime.staticCompositionLocalOf { false }
+val LocalReduceMotion = androidx.compose.runtime.staticCompositionLocalOf { false }
+val LocalReduceTransparency = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /**
  * Lifecycle-aware smoothed gravity tilt angle in degrees (default -35°).
- * Uses exponential low-pass filtering (alpha = 0.12), 1° deadband, and ±4° slew clamp.
+ * Respects [LocalReduceMotion] by keeping the static resting highlight angle.
  */
 @Composable
 fun rememberLiquidGlassLightAngle(): State<Float> {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val reduceMotion = LocalReduceMotion.current
+    val inPreview = LocalInspectionMode.current
     val rawAngle = remember { mutableFloatStateOf(DEFAULT_LIGHT_ANGLE_DEG) }
 
-    if (Build.VERSION.SDK_INT >= 31) {
+    if (Build.VERSION.SDK_INT >= 31 && !reduceMotion && !inPreview) {
         DisposableEffect(context, lifecycleOwner) {
             val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
             val sensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
@@ -257,20 +278,23 @@ fun Modifier.liquidGlassFloating(
     blurDp: Dp = 24.dp,
     enableRefraction: Boolean = true,
     tintOverride: Color? = null,
+    variant: LiquidGlassVariant = LiquidGlassVariant.Regular,
 ): Modifier = liquidGlassSurface(
     shape = shape,
-    blurDp = blurDp,
+    blurDp = if (variant == LiquidGlassVariant.Clear) 14.dp else blurDp,
     maxRefractionDp = if (enableRefraction) 10.dp else 0.dp,
     refractionRatio = 0.25f,
-    shadowDp = 10.dp,
+    shadowDp = if (variant == LiquidGlassVariant.Clear) 6.dp else 10.dp,
     isFloating = true,
     tintOverride = tintOverride,
+    variant = variant,
 )
 
 fun Modifier.liquidGlassCompact(
     shape: Shape = CircleShape,
     blurDp: Dp = 14.dp,
     tintOverride: Color? = null,
+    variant: LiquidGlassVariant = LiquidGlassVariant.Regular,
 ): Modifier = liquidGlassSurface(
     shape = shape,
     blurDp = blurDp,
@@ -279,7 +303,48 @@ fun Modifier.liquidGlassCompact(
     shadowDp = 5.dp,
     isFloating = false,
     tintOverride = tintOverride,
+    variant = variant,
 )
+
+/**
+ * Adds desktop pointer hover tint and Apple-style 2dp keyboard focus ring.
+ * Focus ring is drawn only when the active input mode is Keyboard so touch/initial
+ * launch states never show stray focus outlines.
+ */
+fun Modifier.appleHoverFocus(
+    shape: Shape,
+    interactionSource: MutableInteractionSource? = null,
+): Modifier = composed {
+    val inPreview = LocalInspectionMode.current
+    val source = interactionSource ?: remember { MutableInteractionSource() }
+    val isHovered by source.collectIsHoveredAsState()
+    val isFocused by source.collectIsFocusedAsState()
+    val inputMode = LocalInputModeManager.current.inputMode
+    val tokens = LocalAstryx.current
+    this
+        .hoverable(source)
+        .then(if (!inPreview) Modifier.focusable(interactionSource = source) else Modifier)
+        .then(
+            if (isHovered) {
+                Modifier.drawWithCache {
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    onDrawWithContent {
+                        drawContent()
+                        drawOutline(outline, color = tokens.overlayHover)
+                    }
+                }
+            } else {
+                Modifier
+            }
+        )
+        .then(
+            if (!inPreview && isFocused && inputMode == InputMode.Keyboard) {
+                Modifier.border(2.dp, tokens.info, shape)
+            } else {
+                Modifier
+            }
+        )
+}
 
 private fun Modifier.liquidGlassSurface(
     shape: Shape,
@@ -289,15 +354,23 @@ private fun Modifier.liquidGlassSurface(
     shadowDp: Dp,
     isFloating: Boolean,
     tintOverride: Color?,
+    variant: LiquidGlassVariant = LiquidGlassVariant.Regular,
 ): Modifier = composed {
     val backdropState = LocalLiquidGlassBackdrop.current
     val isDark = LocalIsDarkGlassTheme.current
     val isAmoled = LocalIsAmoledGlassTheme.current
+    val reduceTransparency = LocalReduceTransparency.current
+    val inPreview = LocalInspectionMode.current
     val pageBackground = MaterialTheme.colorScheme.background
-    val fallbackSurface = MaterialTheme.colorScheme.surfaceContainer
+    val fallbackSurface = MaterialTheme.colorScheme.surfaceContainerHigh
     val fallbackBorder = MaterialTheme.colorScheme.outlineVariant
 
-    val sampledLayer = if (Build.VERSION.SDK_INT >= 31 && backdropState != null) {
+    val allowLiveBackdrop = Build.VERSION.SDK_INT >= 31 &&
+        backdropState != null &&
+        !reduceTransparency &&
+        !inPreview
+
+    val sampledLayer = if (allowLiveBackdrop) {
         rememberGraphicsLayer()
     } else {
         null
@@ -308,8 +381,8 @@ private fun Modifier.liquidGlassSurface(
     val baseShadowModifier = this.graphicsLayer {
         this.shape = shape
         this.shadowElevation = shadowDp.toPx()
-        this.ambientShadowColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.14f)
-        this.spotShadowColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.18f)
+        this.ambientShadowColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.12f)
+        this.spotShadowColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.16f)
         this.clip = false
     }
 
@@ -327,7 +400,7 @@ private fun Modifier.liquidGlassSurface(
             }
 
             val corners = extractCornerRadii(outline, minDim)
-            val effectBundle = if (Build.VERSION.SDK_INT >= 31 && backdropState != null && minDim >= 1f) {
+            val effectBundle = if (allowLiveBackdrop && minDim >= 1f) {
                 buildLiquidGlassEffect(
                     widthPx = size.width,
                     heightPx = size.height,
@@ -340,21 +413,27 @@ private fun Modifier.liquidGlassSurface(
                 null
             }
 
-            // Dual-layer tint fill calibrated for contrast >= 4.5:1 over vivid media
-            val hasLiveBackdrop = Build.VERSION.SDK_INT >= 31 && backdropState != null && effectBundle != null
+            // Dual-layer tint fill calibrated for >= 4.5:1 contrast across Regular & Clear variants
+            val hasLiveBackdrop = allowLiveBackdrop && effectBundle != null
             val primaryTint = when {
                 tintOverride != null -> tintOverride
-                !hasLiveBackdrop -> fallbackSurface.copy(alpha = if (isFloating) 0.96f else 0.94f)
-                isAmoled -> Color.Black.copy(alpha = if (isFloating) 0.64f else 0.68f)
-                isDark -> Color(0xFF0C0C0E).copy(alpha = if (isFloating) 0.58f else 0.64f)
-                else -> Color.White.copy(alpha = if (isFloating) 0.74f else 0.78f)
+                reduceTransparency -> fallbackSurface.copy(alpha = 1f)
+                variant == LiquidGlassVariant.Clear -> Color.Black.copy(alpha = 0.35f)
+                !hasLiveBackdrop -> if (isDark) {
+                    Color(0xFF1C1C1F).copy(alpha = if (isFloating) 0.93f else 0.94f)
+                } else {
+                    Color(0xFFFFFFFF).copy(alpha = if (isFloating) 0.95f else 0.96f)
+                }
+                isAmoled -> Color.Black.copy(alpha = if (isFloating) 0.66f else 0.72f)
+                isDark -> Color(0xFF141417).copy(alpha = if (isFloating) 0.62f else 0.68f)
+                else -> Color.White.copy(alpha = if (isFloating) 0.78f else 0.82f)
             }
             val liftTint = when {
-                !hasLiveBackdrop -> Color.Transparent
-                isDark -> Color.White.copy(alpha = if (isFloating) 0.065f else 0.055f)
-                else -> Color.Black.copy(alpha = if (isFloating) 0.025f else 0.02f)
+                !hasLiveBackdrop || variant == LiquidGlassVariant.Clear -> Color.Transparent
+                isDark -> Color.White.copy(alpha = if (isFloating) 0.06f else 0.05f)
+                else -> Color.Black.copy(alpha = if (isFloating) 0.02f else 0.018f)
             }
-            val innerTopLip = if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.70f)
+            val innerTopLip = if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.75f)
             val innerBottomShade = if (isDark) Color.Black.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.06f)
             val lipHeightPx = 1.dp.toPx()
 
@@ -413,10 +492,10 @@ private fun Modifier.liquidGlassSurface(
                 } else {
                     clipPath(outlinePath) {
                         drawOutline(outline, color = primaryTint)
-                        if (!hasLiveBackdrop && Build.VERSION.SDK_INT < 31) {
+                        if (!hasLiveBackdrop) {
                             drawOutline(
                                 outline,
-                                color = fallbackBorder.copy(alpha = 0.45f),
+                                color = fallbackBorder.copy(alpha = if (isDark) 0.45f else 0.55f),
                                 style = Stroke(width = lipHeightPx),
                             )
                         }

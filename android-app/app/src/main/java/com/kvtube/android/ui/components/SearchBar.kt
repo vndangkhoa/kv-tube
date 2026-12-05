@@ -1,7 +1,9 @@
 package com.kvtube.android.ui.components
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -15,14 +17,15 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import com.kvtube.android.ui.theme.AstryxRadius
+import com.kvtube.android.ui.theme.LocalAstryx
 
 /**
- * Pill-style filled search field (YouTube-like): soft surface background,
- * no hard border, search icon leading and clear button trailing.
+ * Apple-style pill search field: soft elevated fill, subtle hairline border,
+ * search icon leading and 44dp clear button trailing.
  */
 @Composable
 fun SearchBar(
@@ -32,14 +35,19 @@ fun SearchBar(
     modifier: Modifier = Modifier,
     placeholder: String = "Search"
 ) {
+    val tokens = LocalAstryx.current
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = tokens.textPrimary),
         placeholder = {
             Text(
                 text = placeholder,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                color = tokens.textSecondary,
                 fontWeight = FontWeight.Normal
             )
         },
@@ -47,16 +55,21 @@ fun SearchBar(
             Icon(
                 imageVector = Icons.Filled.Search,
                 contentDescription = "Search",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = tokens.textSecondary,
+                modifier = Modifier.size(20.dp)
             )
         },
         trailingIcon = {
             if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
+                IconButton(
+                    onClick = { onQueryChange("") },
+                    modifier = Modifier.size(44.dp)
+                ) {
                     Icon(
                         imageVector = Icons.Filled.Clear,
                         contentDescription = "Clear",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = tokens.textSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -64,15 +77,18 @@ fun SearchBar(
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-        shape = RoundedCornerShape(AstryxRadius.container),
+        shape = CircleShape,
         colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f),
-            cursorColor = MaterialTheme.colorScheme.primary,
-            focusedLeadingIconColor = MaterialTheme.colorScheme.onSurface,
-            unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
+            focusedContainerColor = tokens.backgroundElevated,
+            unfocusedContainerColor = tokens.backgroundCard,
+            focusedBorderColor = tokens.info,
+            unfocusedBorderColor = tokens.border,
+            cursorColor = tokens.info,
+            focusedLeadingIconColor = tokens.textPrimary,
+            unfocusedLeadingIconColor = tokens.textSecondary,
+            focusedTextColor = tokens.textPrimary,
+            unfocusedTextColor = tokens.textPrimary,
+            disabledBorderColor = Color.Transparent
         )
     )
 }

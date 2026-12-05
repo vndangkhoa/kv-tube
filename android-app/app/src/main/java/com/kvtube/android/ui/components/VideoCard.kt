@@ -9,11 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,6 +36,8 @@ import com.kvtube.android.data.model.VideoData
 import com.kvtube.android.ui.adaptive.LocalWindowState
 import com.kvtube.android.ui.adaptive.WidthClass
 import com.kvtube.android.ui.theme.AstryxRadius
+import com.kvtube.android.ui.theme.LocalAstryx
+import com.kvtube.android.ui.theme.appleHoverFocus
 
 /** Thumbnail — the URL is already Invidious-proxied upstream (see
  *  VideoData.displayThumbnail); nothing here ever touches Google hosts. */
@@ -43,12 +46,16 @@ private fun VideoThumb(
     video: VideoData,
     modifier: Modifier
 ) {
-    AsyncImage(
-        model = video.displayThumbnail,
-        contentDescription = video.title,
-        modifier = modifier,
-        contentScale = ContentScale.Crop
-    )
+    if (LocalInspectionMode.current) {
+        ApplePreviewThumbnailArt(seed = video.id.ifBlank { video.title }, modifier = modifier)
+    } else {
+        AsyncImage(
+            model = video.displayThumbnail,
+            contentDescription = video.title,
+            modifier = modifier,
+            contentScale = ContentScale.Crop
+        )
+    }
 }
 
 @Composable
@@ -65,96 +72,98 @@ fun VideoCard(
     val widthClass = LocalWindowState.current.widthClass
     val isWide = widthClass.isWide
     val isExpanded = widthClass == WidthClass.Expanded
+    val tokens = LocalAstryx.current
+    val thumbShape = RoundedCornerShape(AstryxRadius.container)
+    val cardShape = RoundedCornerShape(AstryxRadius.card)
+
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .clip(cardShape)
+            .appleHoverFocus(cardShape)
             .clickable { onVideoClick(video.id) }
-            .padding(bottom = when {
-                compactLayout -> 4.dp
-                isExpanded -> 8.dp
-                isWide -> 12.dp
-                else -> 16.dp
-            })
+            .padding(
+                bottom = when {
+                    compactLayout -> 6.dp
+                    isExpanded -> 10.dp
+                    isWide -> 12.dp
+                    else -> 16.dp
+                }
+            )
     ) {
         // 16:9 Thumbnail with LIVE / duration badge overlay
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(AstryxRadius.container))
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .border(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                    RoundedCornerShape(AstryxRadius.container)
-                )
+                .clip(thumbShape)
+                .background(tokens.backgroundCard)
+                .border(0.5.dp, tokens.border, thumbShape)
         ) {
             VideoThumb(
                 video = video,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxSize()
             )
 
             when {
                 video.isLive -> LiveBadge(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(6.dp)
+                        .padding(8.dp)
                 )
                 video.duration.isNotBlank() -> DurationBadge(
                     duration = video.duration,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(6.dp)
+                        .padding(8.dp)
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(if (isExpanded || compactLayout) 8.dp else 10.dp))
 
-        // Information row: Avatar + Title/Channel/Stats + 3-dot More button
+        // Information row: Avatar + Title/Channel/Stats + 44dp More button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (isExpanded || compactLayout) 8.dp else 10.dp),
+                .padding(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (isExpanded || compactLayout) 10.dp else 12.dp),
             verticalAlignment = Alignment.Top
         ) {
-            // Channel Avatar
             if (showChannelAvatar) {
                 ChannelAvatar(
                     avatarUrl = video.channelThumbnail.ifBlank { null },
                     channelName = video.displayChannelTitle,
-                    size = if (isExpanded || compactLayout) 32.dp else 36.dp,
+                    size = if (isExpanded || compactLayout) 34.dp else 38.dp,
                     onClick = if (onChannelClick != null) {
                         { onChannelClick(video.displayChannelId) }
                     } else null
                 )
             }
 
-            // Title and Metadata
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = video.title,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 14.sp,
-                        fontWeight = if (isExpanded) FontWeight.Medium else FontWeight.SemiBold,
-                        lineHeight = 18.sp
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 20.sp
                     ),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = tokens.textPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(if (isExpanded || compactLayout) 3.dp else 4.dp))
+                Spacer(modifier = Modifier.height(3.dp))
 
                 if (showChannelName && video.displayChannelTitle.isNotBlank()) {
                     Text(
                         text = video.displayChannelTitle,
                         style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
                         ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = tokens.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -174,24 +183,26 @@ fun VideoCard(
                 if (statsLine.isNotEmpty()) {
                     Text(
                         text = statsLine,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.5.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = tokens.textTertiary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            // 3-dot overflow menu
             if (onMoreClick != null) {
                 IconButton(
                     onClick = onMoreClick,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
                         contentDescription = "More options",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = tokens.textSecondary,
                         modifier = Modifier.size(18.dp)
                     )
                 }

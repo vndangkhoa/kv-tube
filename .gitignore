@@ -25,6 +25,7 @@ android-tv/**/build/
 android-tv/.gradle/
 android-tv/.gradle_home/
 .gradle/
+/build/
 
 # Go
 backend/kvtube-go

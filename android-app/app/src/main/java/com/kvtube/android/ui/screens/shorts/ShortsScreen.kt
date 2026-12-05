@@ -14,19 +14,24 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -39,8 +44,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Comment
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -50,9 +56,9 @@ import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,12 +67,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
-import com.kvtube.android.ui.screens.watch.CommentItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,9 +84,11 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -109,14 +117,24 @@ import coil3.compose.AsyncImage
 import com.kvtube.android.data.model.ExtractedStream
 import com.kvtube.android.data.model.VideoData
 import com.kvtube.android.data.net.KvHttp
+import com.kvtube.android.ui.adaptive.LocalWindowState
+import com.kvtube.android.ui.adaptive.WidthClass
+import com.kvtube.android.ui.components.AppleEmptyState
+import com.kvtube.android.ui.components.ApplePreviewThumbnailArt
+import com.kvtube.android.ui.components.AppleSheetHeader
 import com.kvtube.android.ui.components.ChannelAvatar
+import com.kvtube.android.ui.components.appleModalWidthModifier
 import com.kvtube.android.ui.navigation.Screen
 import com.kvtube.android.ui.navigation.TabReselect
+import com.kvtube.android.ui.screens.watch.CommentItem
+import com.kvtube.android.ui.theme.LiquidGlassVariant
+import com.kvtube.android.ui.theme.LocalAstryx
 import com.kvtube.android.ui.theme.LocalGlassChromeInsets
+import com.kvtube.android.ui.theme.LocalReduceMotion
 import com.kvtube.android.ui.theme.YTBrandRed
-import com.kvtube.android.ui.theme.liquidGlassBorder
+import com.kvtube.android.ui.theme.appleHoverFocus
+import com.kvtube.android.ui.theme.liquidGlassFloating
 import kotlinx.coroutines.launch
-import com.kvtube.android.ui.adaptive.LocalWidthClass
 import java.io.File
 
 private const val SHORTS_CACHE_BYTES = 40L * 1024L * 1024L
@@ -146,7 +164,6 @@ private object ShortsMediaCache {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShortsScreen(
     navController: NavController,
@@ -155,6 +172,51 @@ fun ShortsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val commentsState by viewModel.commentsState.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.onShortsVisible()
+    }
+
+    ShortsScreenContent(
+        uiState = uiState,
+        commentsState = commentsState,
+        onOpenSearch = onOpenSearch,
+        onRefresh = { viewModel.refresh() },
+        onLoadMore = { viewModel.loadMoreShorts() },
+        onPrefetch = { id -> viewModel.prefetchStream(id) },
+        onPrewarm = { id -> viewModel.prewarmShortOnServer(id) },
+        onDirectFailed = { id -> viewModel.markDirectFailed(id) },
+        onGetStream = { id -> viewModel.getStream(id) },
+        onOpenComments = { id -> viewModel.openComments(id) },
+        onCloseComments = { viewModel.closeComments() },
+        onLoadMoreComments = { viewModel.loadMoreComments() },
+        onChannelClick = { channelId -> navController.navigate(Screen.Channel.createRoute(channelId)) }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ShortsScreenContent(
+    uiState: ShortsUiState,
+    commentsState: ShortsCommentsState,
+    onOpenSearch: () -> Unit = {},
+    onRefresh: () -> Unit = {},
+    onLoadMore: () -> Unit = {},
+    onPrefetch: (String) -> Unit = {},
+    onPrewarm: (String) -> Unit = {},
+    onDirectFailed: (String) -> Unit = {},
+    onGetStream: suspend (String) -> ExtractedStream = { ExtractedStream("") },
+    onOpenComments: (String) -> Unit = {},
+    onCloseComments: () -> Unit = {},
+    onLoadMoreComments: () -> Unit = {},
+    onChannelClick: (String) -> Unit = {},
+    previewPosterOnly: Boolean = LocalInspectionMode.current
+) {
+    val tokens = LocalAstryx.current
+    val windowState = LocalWindowState.current
+    val chromeInsets = LocalGlassChromeInsets.current
+    val scope = rememberCoroutineScope()
+    val isWideTheater = windowState.widthClass == WidthClass.Expanded
 
     if (uiState.isLoading && uiState.videos.isEmpty()) {
         Box(
@@ -172,31 +234,15 @@ fun ShortsScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black),
-            contentAlignment = Alignment.Center
+                .background(Color.Black)
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "No Shorts available",
-                    color = Color.White,
-                    fontSize = 16.sp
-                )
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = YTBrandRed,
-                    modifier = Modifier.clickable { viewModel.refresh() }
-                ) {
-                    Text(
-                        text = "Refresh",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
-                }
-            }
+            AppleEmptyState(
+                icon = Icons.Outlined.VideoLibrary,
+                title = "No Shorts available",
+                subtitle = "Pull to refresh or check your server connection.",
+                primaryActionLabel = "Refresh",
+                onPrimaryAction = onRefresh
+            )
         }
         return
     }
@@ -204,235 +250,344 @@ fun ShortsScreen(
     val pagerState = rememberPagerState(pageCount = { uiState.videos.size })
     var activePageReady by remember { mutableStateOf(false) }
 
-    // Pause any background audio/video when entering the Shorts tab
-    LaunchedEffect(Unit) {
-        viewModel.onShortsVisible()
-    }
-
-    // Re-tapping the Shorts tab jumps back to the first short
-    LaunchedEffect(Unit) {
-        TabReselect.events.collect { route ->
-            if (route == Screen.Shorts.route) pagerState.scrollToPage(0)
-        }
-    }
-
-    // Gate adjacent page pre-buffering behind the active Short's first frame (1s cap)
-    LaunchedEffect(pagerState.currentPage) {
-        activePageReady = false
-        kotlinx.coroutines.delay(1_000L)
-        activePageReady = true
-    }
-
-    // Dismiss comments sheet when user swipes away to another Short
-    LaunchedEffect(pagerState.currentPage) {
-        if (commentsState.isSheetOpen) {
-            viewModel.closeComments()
-        }
-    }
-
-    // Infinite scroll & prefetching: auto load more when near end, prewarm +2 on gateway
-    LaunchedEffect(pagerState.currentPage, uiState.videos.size, activePageReady) {
-        if (uiState.videos.isNotEmpty() && pagerState.currentPage >= uiState.videos.size - 3) {
-            viewModel.loadMoreShorts()
-        }
-        val cur = pagerState.currentPage
-        if (activePageReady) {
-            if (cur + 1 < uiState.videos.size) {
-                viewModel.prefetchStream(uiState.videos[cur + 1].id)
+    if (!previewPosterOnly) {
+        LaunchedEffect(Unit) {
+            TabReselect.events.collect { route ->
+                if (route == Screen.Shorts.route) pagerState.scrollToPage(0)
             }
-            if (cur + 2 < uiState.videos.size) {
-                viewModel.prewarmShortOnServer(uiState.videos[cur + 2].id)
+        }
+
+        // Gate adjacent page pre-buffering behind the active Short's first frame (1s cap)
+        LaunchedEffect(pagerState.currentPage) {
+            activePageReady = false
+            kotlinx.coroutines.delay(1_000L)
+            activePageReady = true
+        }
+
+        LaunchedEffect(pagerState.currentPage) {
+            if (commentsState.isSheetOpen) {
+                onCloseComments()
+            }
+        }
+
+        // Infinite scroll & prefetching: auto load more when near end, prewarm +2 on gateway
+        LaunchedEffect(pagerState.currentPage, uiState.videos.size, activePageReady) {
+            if (uiState.videos.isNotEmpty() && pagerState.currentPage >= uiState.videos.size - 3) {
+                onLoadMore()
+            }
+            val cur = pagerState.currentPage
+            if (activePageReady) {
+                if (cur + 1 < uiState.videos.size) onPrefetch(uiState.videos[cur + 1].id)
+                if (cur + 2 < uiState.videos.size) onPrewarm(uiState.videos[cur + 2].id)
             }
         }
     }
+
+    var externalActionState by remember { mutableStateOf(Pair(false, false)) } // liked, disliked
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(if (isWideTheater) tokens.backgroundBody else Color.Black)
     ) {
-        // On wide windows keep a centred 9:16-style column with black side areas
-        // instead of stretching the vertical pager across the whole window.
-        val shortsColumnModifier = if (LocalWidthClass.current.isWide) {
-            Modifier.align(Alignment.Center).widthIn(max = 480.dp).fillMaxSize()
-        } else {
-            Modifier.fillMaxSize()
-        }
-        Box(modifier = shortsColumnModifier) {
-        VerticalPager(
-            state = pagerState,
-            beyondViewportPageCount = 1,
-            modifier = Modifier.fillMaxSize()
-        ) { page ->
-            val video = uiState.videos[page]
-            val isCurrentPage = pagerState.currentPage == page
-            val isPreload = page == pagerState.currentPage + 1 && activePageReady
+        if (isWideTheater) {
+            // Tablet & Desktop Cinema Theater Frame: centered 9:16 rounded video + Clear Liquid Glass action rail outside frame
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        top = chromeInsets.calculateTopPadding() + 10.dp,
+                        bottom = 24.dp,
+                        start = 24.dp,
+                        end = 24.dp
+                    )
+                    .navigationBarsPadding(),
+                contentAlignment = Alignment.Center
+            ) {
+                val frameHeight = maxHeight.coerceAtMost(760.dp)
+                val frameWidth = (frameHeight * 9f / 16f).coerceAtMost(maxWidth - 108.dp)
+                val currentVideo = uiState.videos[pagerState.currentPage.coerceIn(0, uiState.videos.lastIndex)]
+                val context = LocalContext.current
 
-            ShortVideoItem(
-                video = video,
-                isCurrentPage = isCurrentPage,
-                isPreload = isPreload,
-                onFirstFrameRendered = {
-                    if (page == pagerState.currentPage) {
-                        activePageReady = true
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    val frameShape = RoundedCornerShape(24.dp)
+                    Box(
+                        modifier = Modifier
+                            .width(frameWidth)
+                            .height(frameHeight)
+                            .clip(frameShape)
+                            .background(Color.Black)
+                            .border(0.5.dp, tokens.border, frameShape)
+                    ) {
+                        VerticalPager(
+                            state = pagerState,
+                            beyondViewportPageCount = 1,
+                            modifier = Modifier.fillMaxSize()
+                        ) { page ->
+                            val video = uiState.videos[page]
+                            val isCurrentPage = pagerState.currentPage == page
+                            val isPreload = page == pagerState.currentPage + 1 && activePageReady
+                            ShortVideoItem(
+                                video = video,
+                                isCurrentPage = isCurrentPage,
+                                isPreload = isPreload,
+                                onFirstFrameRendered = {
+                                    if (page == pagerState.currentPage) {
+                                        activePageReady = true
+                                    }
+                                },
+                                onDirectFailed = { onDirectFailed(video.id) },
+                                previewPosterOnly = previewPosterOnly,
+                                showInlineActionRail = false,
+                                externalLiked = externalActionState.first,
+                                externalDisliked = externalActionState.second,
+                                onToggleLike = {
+                                    externalActionState = !externalActionState.first to false
+                                },
+                                onToggleDislike = {
+                                    externalActionState = false to !externalActionState.second
+                                },
+                                onGetStream = { onGetStream(video.id) },
+                                onCommentsClick = { onOpenComments(video.id) },
+                                onChannelClick = onChannelClick
+                            )
+                        }
                     }
-                },
-                onDirectFailed = { viewModel.markDirectFailed(video.id) },
-                onGetStream = { viewModel.getStream(video.id) },
-                onCommentsClick = { viewModel.openComments(video.id) },
-                onChannelClick = { channelId ->
-                    navController.navigate(Screen.Channel.createRoute(channelId))
+
+                    // Detached Desktop / Tablet Side Action Column + Up/Down Navigators
+                    Column(
+                        modifier = Modifier.height(frameHeight),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        // Pager arrows for mouse/trackpad ergonomics
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            ShortSideActionButton(
+                                icon = Icons.Filled.KeyboardArrowUp,
+                                label = "Prev",
+                                active = false,
+                                enabled = pagerState.currentPage > 0,
+                                onClick = {
+                                    scope.launch {
+                                        pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
+                                    }
+                                }
+                            )
+                            ShortSideActionButton(
+                                icon = Icons.Filled.KeyboardArrowDown,
+                                label = "Next",
+                                active = false,
+                                enabled = pagerState.currentPage < uiState.videos.lastIndex,
+                                onClick = {
+                                    scope.launch {
+                                        pagerState.animateScrollToPage(
+                                            (pagerState.currentPage + 1).coerceAtMost(uiState.videos.lastIndex)
+                                        )
+                                    }
+                                }
+                            )
+                        }
+
+                        // Engagement stack beside frame
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            ShortSideActionButton(
+                                icon = if (externalActionState.first) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                                label = if (externalActionState.first) "Liked" else "Like",
+                                active = externalActionState.first,
+                                onClick = { externalActionState = !externalActionState.first to false }
+                            )
+                            ShortSideActionButton(
+                                icon = if (externalActionState.second) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
+                                label = "Dislike",
+                                active = externalActionState.second,
+                                onClick = { externalActionState = false to !externalActionState.second }
+                            )
+                            ShortSideActionButton(
+                                icon = Icons.AutoMirrored.Filled.Comment,
+                                label = "Comments",
+                                active = false,
+                                onClick = { onOpenComments(currentVideo.id) }
+                            )
+                            ShortSideActionButton(
+                                icon = Icons.Default.Share,
+                                label = "Share",
+                                active = false,
+                                onClick = {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, currentVideo.title)
+                                        putExtra(Intent.EXTRA_TEXT, "https://youtube.com/shorts/${currentVideo.id}")
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share Short"))
+                                }
+                            )
+                        }
+                    }
                 }
-            )
+            }
+        } else {
+            // Mobile & Foldable vertical immersive pager
+            val shortsColumnModifier = if (windowState.isWide) {
+                Modifier
+                    .align(Alignment.Center)
+                    .aspectRatio(9f / 16f, matchHeightConstraintsFirst = true)
+                    .fillMaxHeight()
+            } else {
+                Modifier.fillMaxSize()
+            }
+
+            Box(modifier = shortsColumnModifier) {
+                VerticalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 1,
+                    modifier = Modifier.fillMaxSize()
+                ) { page ->
+                    val video = uiState.videos[page]
+                    val isCurrentPage = pagerState.currentPage == page
+                    val isPreload = page == pagerState.currentPage + 1 && activePageReady
+
+                    ShortVideoItem(
+                        video = video,
+                        isCurrentPage = isCurrentPage,
+                        isPreload = isPreload,
+                        onFirstFrameRendered = {
+                            if (page == pagerState.currentPage) {
+                                activePageReady = true
+                            }
+                        },
+                        onDirectFailed = { onDirectFailed(video.id) },
+                        previewPosterOnly = previewPosterOnly,
+                        showInlineActionRail = true,
+                        externalLiked = externalActionState.first,
+                        externalDisliked = externalActionState.second,
+                        onToggleLike = { externalActionState = !externalActionState.first to false },
+                        onToggleDislike = { externalActionState = false to !externalActionState.second },
+                        onGetStream = { onGetStream(video.id) },
+                        onCommentsClick = { onOpenComments(video.id) },
+                        onChannelClick = onChannelClick
+                    )
+                }
+
+                // Clear Liquid Glass top-right search button on Mobile/Foldable
+                IconButton(
+                    onClick = onOpenSearch,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .size(46.dp)
+                        .liquidGlassFloating(
+                            shape = CircleShape,
+                            variant = LiquidGlassVariant.Clear,
+                            enableRefraction = false
+                        )
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = "Search",
+                        tint = Color.White,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
         }
 
-        // Chromeless top bar: only a floating search button over the video
-        IconButton(
-            onClick = onOpenSearch,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-                .size(40.dp)
-                .background(Color.Black.copy(alpha = 0.45f), CircleShape)
-                .liquidGlassBorder(shape = CircleShape, strokeWidth = 1.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Search,
-                contentDescription = "Search",
-                tint = Color.White,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-        }
-
-        // Shorts comments bottom sheet
+        // Shorts Comments Modal Sheet
         if (commentsState.isSheetOpen) {
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
             ModalBottomSheet(
-                onDismissRequest = { viewModel.closeComments() },
+                onDismissRequest = onCloseComments,
                 sheetState = sheetState,
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface
+                containerColor = tokens.backgroundCard,
+                contentColor = tokens.textPrimary
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.7f)
+                    modifier = appleModalWidthModifier()
+                        .fillMaxHeight(0.72f)
                         .padding(bottom = 16.dp)
                 ) {
-                    // Sheet Header
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val countText = commentsState.commentsCount?.let { " ($it)" }
-                            ?: if (commentsState.comments.isNotEmpty()) " (${commentsState.comments.size})" else ""
-                        Text(
-                            text = "Comments$countText",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        IconButton(
-                            onClick = { viewModel.closeComments() },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = "Close",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    val countText = commentsState.commentsCount?.let { " ($it)" }
+                        ?: if (commentsState.comments.isNotEmpty()) " (${commentsState.comments.size})" else ""
+                    AppleSheetHeader(
+                        title = "Comments$countText",
+                        onClose = onCloseComments
+                    )
+
+                    when {
+                        commentsState.isLoading && commentsState.comments.isEmpty() -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(color = YTBrandRed, modifier = Modifier.size(32.dp))
+                            }
+                        }
+
+                        commentsState.error != null && commentsState.comments.isEmpty() -> {
+                            AppleEmptyState(
+                                icon = Icons.AutoMirrored.Filled.Comment,
+                                title = "Couldn't load comments",
+                                subtitle = commentsState.error ?: "Try again in a moment.",
+                                primaryActionLabel = "Retry",
+                                onPrimaryAction = { commentsState.videoId?.let(onOpenComments) },
+                                modifier = Modifier.weight(1f)
                             )
                         }
-                    }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                    if (commentsState.isLoading && commentsState.comments.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(color = YTBrandRed, modifier = Modifier.size(32.dp))
+                        commentsState.comments.isEmpty() -> {
+                            AppleEmptyState(
+                                icon = Icons.AutoMirrored.Filled.Comment,
+                                title = "No comments yet",
+                                subtitle = "Comments on this Short will appear here.",
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                    } else if (commentsState.error != null && commentsState.comments.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .padding(16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = commentsState.error ?: "Failed to load comments",
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = YTBrandRed,
-                                    modifier = Modifier.clickable {
-                                        commentsState.videoId?.let { viewModel.openComments(it) }
-                                    }
-                                ) {
-                                    Text(
-                                        text = "Retry",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                                    )
+
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                            ) {
+                                items(
+                                    commentsState.comments,
+                                    key = { it.id.ifEmpty { it.hashCode().toString() } }
+                                ) { comment ->
+                                    CommentItem(comment = comment)
                                 }
-                            }
-                        }
-                    } else if (commentsState.comments.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "No comments yet",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                        ) {
-                            items(commentsState.comments, key = { it.id.ifEmpty { it.hashCode().toString() } }) { comment ->
-                                CommentItem(comment = comment)
-                            }
 
-                            if (!commentsState.continuation.isNullOrBlank()) {
-                                item {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (commentsState.isLoadingMore) {
-                                            CircularProgressIndicator(
-                                                color = YTBrandRed,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        } else {
-                                            TextButton(onClick = { viewModel.loadMoreComments() }) {
-                                                Text(
-                                                    text = "Load more comments",
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    style = MaterialTheme.typography.bodySmall
+                                if (!commentsState.continuation.isNullOrBlank()) {
+                                    item {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(16.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (commentsState.isLoadingMore) {
+                                                CircularProgressIndicator(
+                                                    color = YTBrandRed,
+                                                    modifier = Modifier.size(24.dp)
                                                 )
+                                            } else {
+                                                TextButton(onClick = onLoadMoreComments) {
+                                                    Text(
+                                                        text = "Load more comments",
+                                                        color = tokens.info,
+                                                        style = MaterialTheme.typography.labelLarge
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -448,12 +603,60 @@ fun ShortsScreen(
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
+private fun ShortSideActionButton(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val tokens = LocalAstryx.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .appleHoverFocus(CircleShape)
+                .clickable(enabled = enabled, onClick = onClick),
+            shape = CircleShape,
+            color = if (active) tokens.accentCrimsonFill else tokens.backgroundCard,
+            border = BorderStroke(0.5.dp, tokens.border)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = when {
+                        !enabled -> tokens.textDisabled
+                        active -> Color.White
+                        else -> tokens.textPrimary
+                    },
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (enabled) tokens.textSecondary else tokens.textDisabled
+        )
+    }
+}
+
+@Composable
 private fun ShortVideoItem(
     video: VideoData,
     isCurrentPage: Boolean,
     isPreload: Boolean = false,
     onFirstFrameRendered: () -> Unit = {},
     onDirectFailed: () -> Unit = {},
+    previewPosterOnly: Boolean,
+    showInlineActionRail: Boolean,
+    externalLiked: Boolean,
+    externalDisliked: Boolean,
+    onToggleLike: () -> Unit,
+    onToggleDislike: () -> Unit,
     onGetStream: suspend () -> ExtractedStream,
     onCommentsClick: () -> Unit,
     onChannelClick: (String) -> Unit
@@ -461,176 +664,177 @@ private fun ShortVideoItem(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val reduceMotion = LocalReduceMotion.current
 
-    var isLiked by remember { mutableStateOf(false) }
-    var isDisliked by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(true) }
     var showPauseIcon by remember { mutableStateOf(false) }
     var isVideoReady by remember { mutableStateOf(false) }
     var isPlaybackFailed by remember { mutableStateOf(false) }
     var isStreamResolving by remember { mutableStateOf(false) }
-    var retryTrigger by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var retryTrigger by remember { mutableIntStateOf(0) }
     var preparedVideoId by remember { mutableStateOf<String?>(null) }
     var triedFallback by remember { mutableStateOf(false) }
 
-    // Heart animation on double tap
     var showHeartAnim by remember { mutableStateOf(false) }
     val heartScale = remember { Animatable(0f) }
 
-    // Rotating sound disc transition
-    val infiniteTransition = rememberInfiniteTransition(label = "discRotation")
-    val discRotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(4000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "discAngle"
-    )
-
-    val mediaDataSourceFactory = remember(context) { ShortsMediaCache.dataSourceFactory(context) }
-
-    val exoPlayer = remember {
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(
-                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(mediaDataSourceFactory)
-            )
-            .setLoadControl(
-                DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(
-                        /* minBufferMs = */ 6_000,
-                        /* maxBufferMs = */ 15_000,
-                        /* bufferForPlaybackMs = */ 200,
-                        /* bufferForPlaybackAfterRebufferMs = */ 500
-                    )
-                    .setPrioritizeTimeOverSizeThresholds(true)
-                    .build()
-            )
-            .setAudioAttributes(
-                androidx.media3.common.AudioAttributes.Builder()
-                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
-                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
-                    .build(),
-                /* handleAudioFocus = */ true
-            )
-            .build().apply {
-                repeatMode = Player.REPEAT_MODE_ONE
-            }
+    val discRotation = if (reduceMotion || previewPosterOnly) {
+        0f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "discRotation")
+        val anim by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(4000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "discAngle"
+        )
+        anim
     }
 
-    // Reveal video seamlessly only when first frame is decoded & rendered
-    DisposableEffect(exoPlayer) {
-        val listener = object : Player.Listener {
-            override fun onRenderedFirstFrame() {
-                isVideoReady = true
-                isPlaybackFailed = false
-                onFirstFrameRendered()
-            }
+    val mediaDataSourceFactory = remember(context) {
+        if (previewPosterOnly) null else ShortsMediaCache.dataSourceFactory(context)
+    }
 
-            override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_READY) {
+    val exoPlayer = if (!previewPosterOnly && mediaDataSourceFactory != null) {
+        remember {
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(
+                    androidx.media3.exoplayer.source.DefaultMediaSourceFactory(mediaDataSourceFactory)
+                )
+                .setLoadControl(
+                    DefaultLoadControl.Builder()
+                        .setBufferDurationsMs(
+                            /* minBufferMs = */ 6_000,
+                            /* maxBufferMs = */ 15_000,
+                            /* bufferForPlaybackMs = */ 200,
+                            /* bufferForPlaybackAfterRebufferMs = */ 500
+                        )
+                        .setPrioritizeTimeOverSizeThresholds(true)
+                        .build()
+                )
+                .setAudioAttributes(
+                    androidx.media3.common.AudioAttributes.Builder()
+                        .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                        .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
+                        .build(),
+                    /* handleAudioFocus = */ true
+                )
+                .build().apply {
+                    repeatMode = Player.REPEAT_MODE_ONE
+                }
+        }
+    } else {
+        null
+    }
+
+    if (exoPlayer != null && mediaDataSourceFactory != null) {
+        DisposableEffect(exoPlayer) {
+            val listener = object : Player.Listener {
+                override fun onRenderedFirstFrame() {
                     isVideoReady = true
                     isPlaybackFailed = false
                     onFirstFrameRendered()
                 }
-            }
 
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                android.util.Log.e("ShortsScreen", "Short playback error for ${video.id}: ${error.errorCodeName}", error)
-                if (!triedFallback) {
-                    triedFallback = true
-                    onDirectFailed()
-                    preparedVideoId = null
-                    isVideoReady = false
-                    isPlaybackFailed = false
-                    retryTrigger++
-                } else {
-                    isPlaybackFailed = true
-                    isStreamResolving = false
-                }
-            }
-        }
-        exoPlayer.addListener(listener)
-        onDispose {
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
-        }
-    }
-
-    // Lifecycle observer: pause playback when backgrounded, resume when active
-    DisposableEffect(lifecycleOwner, isCurrentPage) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_PAUSE,
-                Lifecycle.Event.ON_STOP -> {
-                    exoPlayer.pause()
-                }
-                Lifecycle.Event.ON_RESUME -> {
-                    if (isCurrentPage && isPlaying) {
-                        exoPlayer.play()
+                override fun onPlaybackStateChanged(state: Int) {
+                    if (state == Player.STATE_READY) {
+                        isVideoReady = true
+                        isPlaybackFailed = false
                     }
                 }
-                else -> {}
+
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    android.util.Log.e("ShortsScreen", "Short playback error for ${video.id}: ${error.errorCodeName}", error)
+                    if (!triedFallback) {
+                        triedFallback = true
+                        onDirectFailed()
+                        preparedVideoId = null
+                        isVideoReady = false
+                        isPlaybackFailed = false
+                        retryTrigger++
+                    } else {
+                        isPlaybackFailed = true
+                        isStreamResolving = false
+                    }
+                }
+            }
+            exoPlayer.addListener(listener)
+            onDispose {
+                exoPlayer.removeListener(listener)
+                exoPlayer.release()
             }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
 
-    val shouldPrepare = isCurrentPage || isPreload
-    LaunchedEffect(shouldPrepare, retryTrigger, video.id) {
-        if (!shouldPrepare) return@LaunchedEffect
-        if (preparedVideoId == video.id) return@LaunchedEffect
-
-        isPlaybackFailed = false
-        if (isCurrentPage) {
-            isVideoReady = false
-            isStreamResolving = true
-        }
-        val stream = onGetStream()
-        isStreamResolving = false
-        if (stream.videoUrl.isNotBlank()) {
-            val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(mediaDataSourceFactory)
-            val videoSource = mediaSourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(stream.videoUrl)))
-            val mediaSource = if (!stream.audioUrl.isNullOrBlank()) {
-                val audioSource = mediaSourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(stream.audioUrl)))
-                MergingMediaSource(videoSource, audioSource)
-            } else {
-                videoSource
+        DisposableEffect(lifecycleOwner, isCurrentPage) {
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_PAUSE,
+                    Lifecycle.Event.ON_STOP -> exoPlayer.pause()
+                    Lifecycle.Event.ON_RESUME -> if (isCurrentPage && isPlaying) exoPlayer.play()
+                    else -> {}
+                }
             }
-            preparedVideoId = video.id
-            exoPlayer.volume = if (isCurrentPage) 1f else 0f
-            exoPlayer.setMediaSource(mediaSource)
-            exoPlayer.prepare()
-            exoPlayer.playWhenReady = isCurrentPage
-        } else if (isCurrentPage) {
-            isPlaybackFailed = true
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
         }
-    }
 
-    LaunchedEffect(isCurrentPage) {
-        if (isCurrentPage) {
+        val shouldPrepare = isCurrentPage || isPreload
+        LaunchedEffect(shouldPrepare, retryTrigger, video.id) {
+            if (!shouldPrepare) return@LaunchedEffect
+            if (preparedVideoId == video.id) return@LaunchedEffect
+
             isPlaybackFailed = false
-            exoPlayer.volume = 1f
-            exoPlayer.playWhenReady = true
-            exoPlayer.play()
-            isPlaying = true
-            if (exoPlayer.playbackState == Player.STATE_READY) {
-                isVideoReady = true
-                onFirstFrameRendered()
-            }
-        } else {
-            exoPlayer.pause()
-            exoPlayer.playWhenReady = false
-            exoPlayer.volume = 0f
-            if (!isPreload) {
-                runCatching { exoPlayer.seekTo(0L) }
+            if (isCurrentPage) {
                 isVideoReady = false
+                isStreamResolving = true
             }
+            val stream = onGetStream()
             isStreamResolving = false
+            if (stream.videoUrl.isNotBlank()) {
+                val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(mediaDataSourceFactory)
+                val videoSource = mediaSourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(stream.videoUrl)))
+                val mediaSource = if (!stream.audioUrl.isNullOrBlank()) {
+                    val audioSource = mediaSourceFactory.createMediaSource(MediaItem.fromUri(Uri.parse(stream.audioUrl)))
+                    MergingMediaSource(videoSource, audioSource)
+                } else {
+                    videoSource
+                }
+                preparedVideoId = video.id
+                exoPlayer.volume = if (isCurrentPage) 1f else 0f
+                exoPlayer.setMediaSource(mediaSource)
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = isCurrentPage
+            } else if (isCurrentPage) {
+                isPlaybackFailed = true
+            }
+        }
+
+        LaunchedEffect(isCurrentPage) {
+            if (isCurrentPage) {
+                isPlaybackFailed = false
+                exoPlayer.volume = 1f
+                exoPlayer.playWhenReady = true
+                exoPlayer.play()
+                isPlaying = true
+                if (exoPlayer.playbackState == Player.STATE_READY) {
+                    isVideoReady = true
+                    onFirstFrameRendered()
+                }
+            } else {
+                exoPlayer.pause()
+                exoPlayer.playWhenReady = false
+                exoPlayer.volume = 0f
+                if (!isPreload) {
+                    runCatching { exoPlayer.seekTo(0L) }
+                    isVideoReady = false
+                }
+                isStreamResolving = false
+            }
         }
     }
 
@@ -640,80 +844,88 @@ private fun ShortVideoItem(
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = {
-                        if (isPlaying) {
-                            exoPlayer.pause()
-                            isPlaying = false
-                        } else {
-                            exoPlayer.play()
-                            isPlaying = true
-                        }
-                        showPauseIcon = true
-                        scope.launch {
-                            kotlinx.coroutines.delay(1000)
-                            showPauseIcon = false
+                        exoPlayer?.let { p ->
+                            if (isPlaying) {
+                                p.pause()
+                                isPlaying = false
+                            } else {
+                                p.play()
+                                isPlaying = true
+                            }
+                            showPauseIcon = true
+                            scope.launch {
+                                kotlinx.coroutines.delay(900)
+                                showPauseIcon = false
+                            }
                         }
                     },
                     onDoubleTap = {
-                        isLiked = true
-                        isDisliked = false
+                        if (!externalLiked) onToggleLike()
                         showHeartAnim = true
                         scope.launch {
                             heartScale.snapTo(0.4f)
-                            heartScale.animateTo(1.4f, animationSpec = tween(300))
-                            heartScale.animateTo(1.0f, animationSpec = tween(150))
-                            kotlinx.coroutines.delay(400)
+                            heartScale.animateTo(1.35f, animationSpec = tween(280))
+                            heartScale.animateTo(1.0f, animationSpec = tween(140))
+                            kotlinx.coroutines.delay(350)
                             showHeartAnim = false
                         }
                     }
                 )
             }
     ) {
-        // Fallback poster image while stream loads
         if (!isVideoReady) {
-            AsyncImage(
-                model = video.displayThumbnail,
-                contentDescription = video.title,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
+            if (previewPosterOnly) {
+                ApplePreviewThumbnailArt(
+                    seed = video.id.ifBlank { video.title },
+                    modifier = Modifier.fillMaxSize(),
+                    showPlayMark = false
+                )
+            } else {
+                AsyncImage(
+                    model = video.displayThumbnail,
+                    contentDescription = video.title,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            }
+        }
+
+        if (exoPlayer != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = exoPlayer
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        keepScreenOn = isCurrentPage && isPlaying
+                    }
+                },
+                update = { view ->
+                    view.keepScreenOn = isCurrentPage && isPlaying
+                },
+                onRelease = { view ->
+                    view.keepScreenOn = false
+                    view.player = null
+                },
+                modifier = Modifier.fillMaxSize()
             )
         }
 
-        // ExoPlayer Surface
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    keepScreenOn = isCurrentPage && isPlaying
-                }
-            },
-            update = { view ->
-                view.keepScreenOn = isCurrentPage && isPlaying
-            },
-            onRelease = { view ->
-                view.keepScreenOn = false
-                view.player = null
-            },
-            modifier = Modifier.fillMaxSize()
-        )
-
-        // Gradient Overlay (subtle top protection + dark bottom for text readability)
+        // Top & bottom scrim gradient for readable overlay typography
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.35f),
+                        0.0f to Color.Black.copy(alpha = 0.32f),
                         0.16f to Color.Transparent,
-                        0.58f to Color.Transparent,
+                        0.55f to Color.Transparent,
                         1.0f to Color.Black.copy(alpha = 0.88f)
                     )
                 )
         )
 
-        // Loading indicator while resolving stream
-        if (isStreamResolving && !isVideoReady && !isPlaybackFailed) {
+        if (isStreamResolving && !isVideoReady && !isPlaybackFailed && !previewPosterOnly) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
@@ -722,7 +934,6 @@ private fun ShortVideoItem(
             }
         }
 
-        // Retry indicator on failure
         if (isPlaybackFailed) {
             Box(
                 modifier = Modifier
@@ -737,27 +948,31 @@ private fun ShortVideoItem(
                     Text(
                         text = "Unable to play video stream",
                         color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium
+                        style = MaterialTheme.typography.titleSmall
                     )
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = CircleShape,
                         color = YTBrandRed,
-                        modifier = Modifier.clickable { retryTrigger++ }
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .clip(CircleShape)
+                            .clickable { retryTrigger++ }
                     ) {
-                        Text(
-                            text = "Tap to Retry",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
-                        )
+                        Box(
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Tap to Retry",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Play/Pause momentary icon indicator
         AnimatedVisibility(
             visible = showPauseIcon,
             enter = fadeIn() + scaleIn(),
@@ -766,7 +981,7 @@ private fun ShortVideoItem(
         ) {
             Surface(
                 shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.6f),
+                color = Color.Black.copy(alpha = 0.58f),
                 modifier = Modifier.size(72.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -780,110 +995,51 @@ private fun ShortVideoItem(
             }
         }
 
-        // Double tap Heart indicator
         if (showHeartAnim) {
             Icon(
                 imageVector = Icons.Filled.Favorite,
                 contentDescription = "Liked",
                 tint = YTBrandRed,
                 modifier = Modifier
-                    .size(100.dp)
+                    .size(96.dp)
                     .align(Alignment.Center)
                     .scale(heartScale.value)
             )
         }
 
         val chromeInsets = LocalGlassChromeInsets.current
+        val bottomOffset = if (showInlineActionRail) 18.dp + chromeInsets.calculateBottomPadding() else 20.dp
 
-        // Right Action Bar (YouTube Shorts style)
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 12.dp, bottom = 20.dp + chromeInsets.calculateBottomPadding()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Like
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                IconButton(
-                    onClick = {
-                        isLiked = !isLiked
-                        if (isLiked) isDisliked = false
-                    },
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(Color.Black.copy(alpha = 0.4f), CircleShape)
-                ) {
-                    Icon(
-                        imageVector = if (isLiked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
-                        contentDescription = "Like",
-                        tint = if (isLiked) YTBrandRed else Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = if (isLiked) "Liked" else "Like",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
+        if (showInlineActionRail) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = bottomOffset),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                ClearGlassOverlayAction(
+                    icon = if (externalLiked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                    label = if (externalLiked) "Liked" else "Like",
+                    tint = if (externalLiked) Color(0xFFFF453A) else Color.White,
+                    onClick = onToggleLike
                 )
-            }
-
-            // Dislike
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                IconButton(
-                    onClick = {
-                        isDisliked = !isDisliked
-                        if (isDisliked) isLiked = false
-                    },
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(Color.Black.copy(alpha = 0.4f), CircleShape)
-                ) {
-                    Icon(
-                        imageVector = if (isDisliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
-                        contentDescription = "Dislike",
-                        tint = if (isDisliked) YTBrandRed else Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Dislike",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
+                ClearGlassOverlayAction(
+                    icon = if (externalDisliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
+                    label = "Dislike",
+                    tint = if (externalDisliked) Color(0xFFFF453A) else Color.White,
+                    onClick = onToggleDislike
                 )
-            }
-
-            // Comments
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                IconButton(
-                    onClick = onCommentsClick,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(Color.Black.copy(alpha = 0.4f), CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Comment,
-                        contentDescription = "Comments",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Comments",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
+                ClearGlassOverlayAction(
+                    icon = Icons.AutoMirrored.Filled.Comment,
+                    label = "Comments",
+                    tint = Color.White,
+                    onClick = onCommentsClick
                 )
-            }
-
-            // Share
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                IconButton(
+                ClearGlassOverlayAction(
+                    icon = Icons.Default.Share,
+                    label = "Share",
+                    tint = Color.White,
                     onClick = {
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
@@ -891,40 +1047,32 @@ private fun ShortVideoItem(
                             putExtra(Intent.EXTRA_TEXT, "https://youtube.com/shorts/${video.id}")
                         }
                         context.startActivity(Intent.createChooser(shareIntent, "Share Short"))
-                    },
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(Color.Black.copy(alpha = 0.4f), CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Share,
-                        contentDescription = "Share",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Share",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
+                    }
                 )
-            }
 
-            // Rotating sound disc
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .rotate(discRotation)
-            ) {
-                AsyncImage(
-                    model = video.displayThumbnail,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
+                // Sound disc
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                        .rotate(discRotation)
+                ) {
+                    if (previewPosterOnly) {
+                        ApplePreviewThumbnailArt(
+                            seed = "${video.id}_disc",
+                            modifier = Modifier.fillMaxSize(),
+                            showPlayMark = false
+                        )
+                    } else {
+                        AsyncImage(
+                            model = video.displayThumbnail,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                }
             }
         }
 
@@ -933,10 +1081,9 @@ private fun ShortVideoItem(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .fillMaxWidth(0.78f)
-                .padding(start = 16.dp, bottom = 20.dp + chromeInsets.calculateBottomPadding())
+                .fillMaxWidth(if (showInlineActionRail) 0.78f else 0.94f)
+                .padding(start = 16.dp, end = 16.dp, bottom = bottomOffset)
         ) {
-            // Channel Info Row
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.clickable { onChannelClick(video.displayChannelId) }
@@ -944,70 +1091,106 @@ private fun ShortVideoItem(
                 ChannelAvatar(
                     avatarUrl = video.channelThumbnail.ifBlank { null },
                     channelName = cleanAuthor,
-                    size = 32.dp
+                    size = 34.dp
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "@$cleanAuthor",
                     color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.White,
-                    modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                    shape = CircleShape,
+                    color = Color.White
                 ) {
                     Text(
                         text = "Subscribe",
-                        color = Color.Black,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        color = Color(0xFF0B0B0D),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                     )
                 }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Video Title
             Text(
                 text = video.title,
                 color = Color.White,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 14.sp,
+                    lineHeight = 19.sp
+                ),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Sound Track Row
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.Black.copy(alpha = 0.35f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.40f))
+                    .border(0.5.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.MusicNote,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "$cleanAuthor • Original audio",
-                    color = Color.White.copy(alpha = 0.9f),
-                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.92f),
+                    style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ClearGlassOverlayAction(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier
+                .size(48.dp)
+                .liquidGlassFloating(
+                    shape = CircleShape,
+                    variant = LiquidGlassVariant.Clear,
+                    enableRefraction = false
+                )
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(23.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = label,
+            color = Color.White,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
+        )
     }
 }

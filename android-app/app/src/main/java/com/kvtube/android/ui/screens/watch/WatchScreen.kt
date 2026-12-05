@@ -1,6 +1,5 @@
 package com.kvtube.android.ui.screens.watch
 
-import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.util.Rational
@@ -8,6 +7,7 @@ import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +42,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -53,11 +55,10 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -79,8 +80,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
@@ -96,7 +99,13 @@ import com.kvtube.android.data.model.Comment
 import com.kvtube.android.data.model.QualityTier
 import com.kvtube.android.data.model.VideoData
 import com.kvtube.android.ui.adaptive.LocalWindowState
+import com.kvtube.android.ui.adaptive.WindowState
 import com.kvtube.android.ui.adaptive.findActivity
+import com.kvtube.android.ui.components.AppleEmptyState
+import com.kvtube.android.ui.components.AppleGroupedCard
+import com.kvtube.android.ui.components.AppleInsetDivider
+import com.kvtube.android.ui.components.ApplePreviewThumbnailArt
+import com.kvtube.android.ui.components.AppleSectionHeader
 import com.kvtube.android.ui.components.ChannelAvatar
 import com.kvtube.android.ui.components.CompactVideoRow
 import com.kvtube.android.ui.components.CompactVideoRowSkeleton
@@ -106,9 +115,12 @@ import com.kvtube.android.ui.components.ShimmerEffect
 import com.kvtube.android.ui.components.SubscribeButton
 import com.kvtube.android.ui.navigation.Screen
 import com.kvtube.android.ui.theme.AstryxRadius
+import com.kvtube.android.ui.theme.LiquidGlassVariant
+import com.kvtube.android.ui.theme.LocalAstryx
 import com.kvtube.android.ui.theme.YTBrandRed
+import com.kvtube.android.ui.theme.appleHoverFocus
+import com.kvtube.android.ui.theme.liquidGlassFloating
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WatchScreen(
     videoId: String,
@@ -132,10 +144,6 @@ fun WatchScreen(
     val canToggleTheater = windowState.isLandscapeTwoPaneWatch && !windowState.isTabletop
     val theaterMode = isTheater && canToggleTheater
 
-    // Watch screen top strip behind the player is pure black: keep status icons white
-    // (including in light theme), paint the system status bar black (the theme paints it
-    // with the app background, which would show as a grey band above the player) and
-    // restore the theme appearance on exit.
     DisposableEffect(activity) {
         val window = activity?.window
         if (window != null) {
@@ -156,7 +164,6 @@ fun WatchScreen(
         }
     }
 
-    // Hide/show system bars on fullscreen toggle + rotate to landscape
     LaunchedEffect(isFullscreen) {
         val window = activity?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -164,7 +171,6 @@ fun WatchScreen(
             controller.hide(WindowInsetsCompat.Type.systemBars())
             controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            // Draw under display cutouts/notches in landscape
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
                 window.attributes.layoutInDisplayCutoutMode =
                     android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -178,11 +184,9 @@ fun WatchScreen(
             activity.requestedOrientation =
                 android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
-        // Let MainScreen know so it hides/shows its top & bottom chrome
         viewModel.setPlayerFullscreen(isFullscreen)
     }
 
-    // Always restore orientation + app chrome when leaving the watch page
     DisposableEffect(Unit) {
         onDispose {
             viewModel.setPlayerFullscreen(false)
@@ -191,14 +195,10 @@ fun WatchScreen(
         }
     }
 
-    // System back exits fullscreen first instead of leaving the watch page
     BackHandler(enabled = isFullscreen) {
         isFullscreen = false
     }
 
-    // Picture-in-Picture requires API 26 — on older devices even touching
-    // PictureInPictureParams kills the process (NoClassDefFoundError), so the
-    // button simply isn't offered below Android 8.
     val pipAction: (() -> Unit)? =
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
             {
@@ -215,46 +215,7 @@ fun WatchScreen(
             }
         } else null
 
-    if (uiState.isLoading) {
-        LoadingSpinner(
-            fullScreen = true,
-            text = "Loading video...",
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-        )
-        return
-    }
-
-    if (uiState.error != null && uiState.selectedUrl.isNullOrBlank() && !uiState.useIframeFallback) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = uiState.error ?: "Error loading video",
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.padding(24.dp)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Button(onClick = { viewModel.retry() }) {
-                    Text("Retry")
-                }
-            }
-        }
-        return
-    }
-
     if (isFullscreen) {
-        // Fullscreen: player covers everything
         if (uiState.useIframeFallback) {
             Box(modifier = Modifier.fillMaxSize()) {
                 YouTubeIframePlayer(
@@ -282,9 +243,37 @@ fun WatchScreen(
             }
         }
     } else {
-        // ---- Shared building blocks ----
-        val playerContent: @Composable (Modifier, Boolean, Boolean) -> Unit =
-            { playerModifier, fillAvailable, hideOverlay ->
+        WatchScreenContent(
+            videoId = videoId,
+            uiState = uiState,
+            windowState = windowState,
+            theaterMode = theaterMode,
+            dismissedTabletop = dismissedTabletop,
+            onBackClick = { navController.popBackStack() },
+            onRetry = { viewModel.retry() },
+            onToggleSubscription = { viewModel.toggleSubscription() },
+            onTierSelected = { tier -> viewModel.selectQualityTier(tier) },
+            onDownloadClick = { showDownloadSheet = true },
+            onShareClick = {
+                val video = uiState.video ?: return@WatchScreenContent
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, video.title)
+                    val base = uiState.serverBaseUrl.ifBlank { "https://youtube.com" }
+                    putExtra(Intent.EXTRA_TEXT, "$base/watch?v=$videoId")
+                }
+                context.startActivity(Intent.createChooser(shareIntent, "Share video"))
+            },
+            onChannelClick = { channelId ->
+                navController.navigate(Screen.Channel.createRoute(channelId))
+            },
+            onToggleComments = { viewModel.toggleComments() },
+            onLoadMoreComments = { viewModel.loadMoreComments() },
+            onRelatedClick = { id ->
+                navController.navigate(Screen.Watch.createRoute(id))
+            },
+            onRestoreTabletop = { dismissedTabletop = false },
+            playerSlot = { playerModifier, fillAvailable, hideOverlay ->
                 if (uiState.useIframeFallback) {
                     YouTubeIframePlayer(
                         videoId = videoId,
@@ -307,544 +296,42 @@ fun WatchScreen(
                                 { isTheater = !isTheater }
                             } else null,
                             isTheater = theaterMode,
-                            cornerRadius = 0.dp,
+                            cornerRadius = if (windowState.isLandscapeTwoPaneWatch && !theaterMode) 16.dp else 0.dp,
                             fillAvailableSpace = fillAvailable,
                             hideOverlayControls = hideOverlay,
                             onBackClick = { navController.popBackStack() },
                             modifier = playerModifier
                         )
                     } else {
-                        val posterModifier = if (fillAvailable) {
-                            playerModifier.background(Color.Black)
-                        } else {
-                            playerModifier
-                                .aspectRatio(16f / 9f)
-                                .background(Color.Black)
-                        }
-                        Box(modifier = posterModifier) {
-                            AsyncImage(
-                                model = uiState.video?.displayThumbnail?.ifBlank {
-                                    ThumbnailRouter.video(videoId)
-                                } ?: ThumbnailRouter.video(videoId),
-                                contentDescription = uiState.video?.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.35f))
-                            )
-                            IconButton(
-                                onClick = { navController.popBackStack() },
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = Color.White
-                                )
-                            }
-                            CircularProgressIndicator(
-                                color = YTBrandRed,
-                                strokeWidth = 2.5.dp,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .align(Alignment.Center)
-                            )
-                        }
+                        WatchPosterPlaceholder(
+                            videoId = videoId,
+                            thumbnail = uiState.video?.displayThumbnail,
+                            title = uiState.video?.title,
+                            fillAvailable = fillAvailable,
+                            onBackClick = { navController.popBackStack() },
+                            modifier = playerModifier
+                        )
                     }
                 }
-            }
-
-        val infoSectionBlock: @Composable () -> Unit = {
-            uiState.video?.let { video ->
-                VideoInfoSection(
-                    video = video,
-                    tierDescriptions = uiState.tierDescriptions,
-                    selectedTier = uiState.selectedTier,
-                    selectedQualityLabel = uiState.selectedQualityLabel,
-                    isSubscribed = uiState.isSubscribed,
-                    onSubscribeClick = { viewModel.toggleSubscription() },
-                    onTierSelected = { tier -> viewModel.selectQualityTier(tier) },
-                    onDownloadClick = { showDownloadSheet = true },
-                    onShareClick = {
-                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, video.title)
-                            val base = uiState.serverBaseUrl.ifBlank { "https://youtube.com" }
-                            putExtra(Intent.EXTRA_TEXT, "$base/watch?v=$videoId")
+            },
+            tabletopControlsSlot = {
+                TabletopVideoControls(
+                    player = viewModel.playbackManagerRef.player,
+                    title = uiState.video?.title.orEmpty(),
+                    channelName = uiState.video?.displayChannelTitle.orEmpty(),
+                    hasNext = uiState.relatedVideos.isNotEmpty(),
+                    onPrevious = { navController.popBackStack() },
+                    onNext = {
+                        uiState.relatedVideos.firstOrNull()?.let { next ->
+                            navController.navigate(Screen.Watch.createRoute(next.id))
                         }
-                        context.startActivity(Intent.createChooser(shareIntent, "Share video"))
                     },
-                    onChannelClick = { channelId ->
-                        navController.navigate(Screen.Channel.createRoute(channelId))
-                    }
+                    onFullscreen = { isFullscreen = true },
+                    onClose = { dismissedTabletop = true },
+                    modifier = Modifier.fillMaxSize()
                 )
             }
-        }
-
-        val commentsHeaderBlock: @Composable () -> Unit = {
-            CommentsPreviewCard(
-                uiState = uiState,
-                onToggle = { viewModel.toggleComments() }
-            )
-        }
-
-        val commentsFooterBlock: @Composable () -> Unit = {
-            CommentsLoadMoreFooter(
-                isLoadingMore = uiState.isLoadingMoreComments,
-                onLoadMore = { viewModel.loadMoreComments() }
-            )
-        }
-
-        // Title / channel / actions / comments (LazyColumn panes)
-        val infoItems: LazyListScope.() -> Unit = {
-            item { infoSectionBlock() }
-            item { commentsHeaderBlock() }
-            if (uiState.showComments) {
-                if (uiState.isLoadingComments && uiState.comments.isEmpty()) {
-                    item { CommentsLoadingIndicator() }
-                } else if (uiState.comments.isEmpty()) {
-                    item { CommentsEmptyText() }
-                } else {
-                    itemsIndexed(
-                        uiState.comments,
-                        key = { idx, comment -> "c_${idx}_${comment.id}" }
-                    ) { _, comment ->
-                        CommentItem(comment = comment)
-                    }
-                    if (!uiState.commentsContinuation.isNullOrBlank()) {
-                        item { commentsFooterBlock() }
-                    }
-                }
-            }
-        }
-
-        // Title / channel / actions / comments (full-span items for 2-col foldable grid)
-        val gridInfoItems: LazyGridScope.() -> Unit = {
-            item(span = { GridItemSpan(maxLineSpan) }) { infoSectionBlock() }
-            item(span = { GridItemSpan(maxLineSpan) }) { commentsHeaderBlock() }
-            if (uiState.showComments) {
-                if (uiState.isLoadingComments && uiState.comments.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { CommentsLoadingIndicator() }
-                } else if (uiState.comments.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { CommentsEmptyText() }
-                } else {
-                    gridItemsIndexed(
-                        uiState.comments,
-                        key = { idx, comment -> "gc_${idx}_${comment.id}" },
-                        span = { _, _ -> GridItemSpan(maxLineSpan) }
-                    ) { _, comment ->
-                        CommentItem(comment = comment)
-                    }
-                    if (!uiState.commentsContinuation.isNullOrBlank()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) { commentsFooterBlock() }
-                    }
-                }
-            }
-        }
-
-        val relatedCardPadding = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-
-        // Related videos (LazyColumn panes: compact Web-style horizontal rows)
-        val relatedItems: LazyListScope.() -> Unit = {
-            item {
-                RelatedSectionHeader(
-                    horizontalPadding = if (windowState.isCompact) 14.dp else 4.dp
-                )
-            }
-            if (uiState.isLoadingRelated && uiState.relatedVideos.isEmpty()) {
-                items(5, key = { "rel_skel_$it" }) {
-                    CompactVideoRowSkeleton(
-                        modifier = if (windowState.isCompact) relatedCardPadding else Modifier
-                    )
-                }
-            } else {
-                itemsIndexed(
-                    uiState.relatedVideos,
-                    key = { idx, item -> "${item.id}_$idx" }
-                ) { _, related ->
-                    CompactVideoRow(
-                        video = related,
-                        onClick = { id ->
-                            navController.navigate(Screen.Watch.createRoute(id))
-                        },
-                        modifier = if (windowState.isCompact) relatedCardPadding else Modifier
-                    )
-                }
-            }
-        }
-
-        when {
-            windowState.isTabletop -> {
-                // Flex / Tabletop Mode (half-opened horizontal hinge): clean video above hinge,
-                // rounded "Video controls" panel below hinge.
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black)
-                ) {
-                    val topPaneHeight = if (windowState.hingeTopDp > 120f) {
-                        windowState.hingeTopDp.dp
-                    } else {
-                        maxHeight * 0.5f
-                    }
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(topPaneHeight)
-                                .background(Color.Black)
-                                .statusBarsPadding()
-                        ) {
-                            playerContent(Modifier.fillMaxSize(), true, !dismissedTabletop)
-                        }
-                        if (windowState.hingeHeightDp > 0f) {
-                            Spacer(modifier = Modifier.height(windowState.hingeHeightDp.dp))
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                        ) {
-                            if (!dismissedTabletop) {
-                                TabletopVideoControls(
-                                    player = viewModel.playbackManagerRef.player,
-                                    title = uiState.video?.title.orEmpty(),
-                                    channelName = uiState.video?.displayChannelTitle.orEmpty(),
-                                    hasNext = uiState.relatedVideos.isNotEmpty(),
-                                    onPrevious = { navController.popBackStack() },
-                                    onNext = {
-                                        uiState.relatedVideos.firstOrNull()?.let { next ->
-                                            navController.navigate(Screen.Watch.createRoute(next.id))
-                                        }
-                                    },
-                                    onFullscreen = { isFullscreen = true },
-                                    onClose = { dismissedTabletop = true },
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(MaterialTheme.colorScheme.background)
-                                        .navigationBarsPadding()
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.End
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(18.dp))
-                                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                                .clickable { dismissedTabletop = false }
-                                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Tune,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Text(
-                                                text = "Show video controls",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                    }
-                                    LazyVerticalGrid(
-                                        columns = GridCells.Fixed(2),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxWidth(),
-                                        contentPadding = PaddingValues(bottom = 16.dp)
-                                    ) {
-                                        gridInfoItems()
-                                        item(span = { GridItemSpan(maxLineSpan) }) {
-                                            RelatedSectionHeader()
-                                        }
-                                        gridItemsIndexed(
-                                            uiState.relatedVideos,
-                                            key = { idx, item -> "t_${item.id}_$idx" }
-                                        ) { idx, related ->
-                                            CompactVideoRow(
-                                                video = related,
-                                                onClick = { id ->
-                                                    navController.navigate(Screen.Watch.createRoute(id))
-                                                },
-                                                modifier = Modifier.padding(
-                                                    start = if (idx % 2 == 0) 12.dp else 6.dp,
-                                                    end = if (idx % 2 == 0) 6.dp else 12.dp
-                                                )
-                                            )
-                                        }
-                                        if (uiState.isLoadingRelated && uiState.relatedVideos.isEmpty()) {
-                                            items(4) { idx ->
-                                                CompactVideoRowSkeleton(
-                                                    modifier = Modifier.padding(
-                                                        start = if (idx % 2 == 0) 12.dp else 6.dp,
-                                                        end = if (idx % 2 == 0) 6.dp else 12.dp
-                                                    )
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            windowState.isFoldablePortraitWatch -> {
-                // Unfolded foldable portrait (600–839dp): black status strip, edge-to-edge pinned
-                // player at top, video info + comments + 2-column related VideoCard grid below.
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color.Black)
-                            .windowInsetsTopHeight(WindowInsets.statusBars)
-                    )
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    ) {
-                        val playerHeight = min(maxWidth * 9f / 16f, maxHeight * 0.56f)
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(playerHeight)
-                                    .background(Color.Black),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                playerContent(Modifier.fillMaxSize(), true, false)
-                            }
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(2),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .navigationBarsPadding(),
-                                contentPadding = PaddingValues(bottom = 16.dp)
-                            ) {
-                                gridInfoItems()
-                                item(span = { GridItemSpan(maxLineSpan) }) {
-                                    RelatedSectionHeader()
-                                }
-                                gridItemsIndexed(
-                                    uiState.relatedVideos,
-                                    key = { idx, item -> "fp_${item.id}_$idx" }
-                                ) { idx, related ->
-                                    CompactVideoRow(
-                                        video = related,
-                                        onClick = { id ->
-                                            navController.navigate(Screen.Watch.createRoute(id))
-                                        },
-                                        modifier = Modifier.padding(
-                                            start = if (idx % 2 == 0) 12.dp else 6.dp,
-                                            end = if (idx % 2 == 0) 6.dp else 12.dp
-                                        )
-                                    )
-                                }
-                                if (uiState.isLoadingRelated && uiState.relatedVideos.isEmpty()) {
-                                    items(4) { idx ->
-                                        CompactVideoRowSkeleton(
-                                            modifier = Modifier.padding(
-                                                start = if (idx % 2 == 0) 12.dp else 6.dp,
-                                                end = if (idx % 2 == 0) 6.dp else 12.dp
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            windowState.isLandscapeTwoPaneWatch -> {
-                // Unfolded foldable landscape / Book posture / Tablet watch screen
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color.Black)
-                            .windowInsetsTopHeight(WindowInsets.statusBars)
-                    )
-                    if (theaterMode) {
-                        // Theater: full-width pinned player on top, info + related panel below
-                        BoxWithConstraints(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                        ) {
-                            val playerHeight = min(maxWidth * 9f / 16f, maxHeight * 0.72f)
-                            val playerWidth = playerHeight * 16f / 9f
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(playerHeight)
-                                        .background(Color.Black),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    playerContent(
-                                        Modifier
-                                            .width(playerWidth)
-                                            .fillMaxHeight(),
-                                        true,
-                                        false
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                        .navigationBarsPadding()
-                                ) {
-                                    LazyColumn(
-                                        modifier = Modifier
-                                            .weight(0.64f)
-                                            .fillMaxHeight()
-                                    ) {
-                                        infoItems()
-                                    }
-                                    Surface(
-                                        modifier = Modifier
-                                            .weight(0.36f)
-                                            .fillMaxHeight()
-                                            .padding(start = 8.dp, end = 10.dp, top = 8.dp),
-                                        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow
-                                    ) {
-                                        LazyColumn(
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            relatedItems()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        // Default 2-pane landscape: edge-to-edge player + info left, rounded card panel right
-                        val useHingeSplit = windowState.isBook && windowState.hingeStartDp > 200f
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                        ) {
-                            val leftModifier = if (useHingeSplit) {
-                                Modifier.width(windowState.hingeStartDp.dp)
-                            } else {
-                                Modifier.weight(0.64f)
-                            }
-                            BoxWithConstraints(modifier = leftModifier.fillMaxHeight()) {
-                                val playerHeight = min(maxWidth * 9f / 16f, maxHeight * 0.62f)
-                                val playerWidth = playerHeight * 16f / 9f
-                                Column(modifier = Modifier.fillMaxSize()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(playerHeight)
-                                            .background(Color.Black),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        playerContent(
-                                            Modifier
-                                                .width(playerWidth)
-                                                .fillMaxHeight(),
-                                            true,
-                                            false
-                                        )
-                                    }
-                                    LazyColumn(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxWidth()
-                                    ) {
-                                        infoItems()
-                                    }
-                                }
-                            }
-                            if (useHingeSplit && windowState.hingeWidthDp > 0f) {
-                                Spacer(modifier = Modifier.width(windowState.hingeWidthDp.dp))
-                            }
-                            val rightModifier = if (useHingeSplit) {
-                                Modifier.weight(1f)
-                            } else {
-                                Modifier.weight(0.36f)
-                            }
-                            Surface(
-                                modifier = rightModifier
-                                    .fillMaxHeight()
-                                    .padding(start = 8.dp, end = 10.dp, top = 8.dp),
-                                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow
-                            ) {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    relatedItems()
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            else -> {
-                // Compact phones (< 600dp): edge-to-edge player + details & related column below
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color.Black)
-                            .windowInsetsTopHeight(WindowInsets.statusBars)
-                    )
-                    playerContent(Modifier.fillMaxWidth(), false, false)
-                    LazyColumn(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                    ) {
-                        infoItems()
-                        relatedItems()
-                    }
-                }
-            }
-        }
+        )
     }
 
     if (showDownloadSheet) {
@@ -876,6 +363,575 @@ fun WatchScreen(
 }
 
 @Composable
+fun WatchPosterPlaceholder(
+    videoId: String,
+    thumbnail: String?,
+    title: String?,
+    fillAvailable: Boolean,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    showSpinner: Boolean = true
+) {
+    val posterModifier = if (fillAvailable) {
+        modifier.background(Color.Black)
+    } else {
+        modifier
+            .aspectRatio(16f / 9f)
+            .background(Color.Black)
+    }
+    Box(modifier = posterModifier) {
+        if (LocalInspectionMode.current) {
+            ApplePreviewThumbnailArt(
+                seed = videoId,
+                modifier = Modifier.fillMaxSize(),
+                showPlayMark = !showSpinner
+            )
+        } else {
+            AsyncImage(
+                model = thumbnail?.ifBlank { ThumbnailRouter.video(videoId) } ?: ThumbnailRouter.video(videoId),
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.28f))
+        )
+        IconButton(
+            onClick = onBackClick,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(10.dp)
+                .size(44.dp)
+                .liquidGlassFloating(
+                    shape = CircleShape,
+                    variant = LiquidGlassVariant.Clear,
+                    enableRefraction = false
+                )
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                tint = Color.White
+            )
+        }
+        if (showSpinner) {
+            CircularProgressIndicator(
+                color = YTBrandRed,
+                strokeWidth = 2.5.dp,
+                modifier = Modifier
+                    .size(34.dp)
+                    .align(Alignment.Center)
+            )
+        }
+    }
+}
+
+@Composable
+fun WatchScreenContent(
+    videoId: String,
+    uiState: WatchUiState,
+    windowState: WindowState,
+    theaterMode: Boolean,
+    dismissedTabletop: Boolean,
+    onBackClick: () -> Unit,
+    onRetry: () -> Unit,
+    onToggleSubscription: () -> Unit,
+    onTierSelected: (QualityTier) -> Unit,
+    onDownloadClick: () -> Unit,
+    onShareClick: () -> Unit,
+    onChannelClick: (String) -> Unit,
+    onToggleComments: () -> Unit,
+    onLoadMoreComments: () -> Unit,
+    onRelatedClick: (String) -> Unit,
+    onRestoreTabletop: () -> Unit,
+    playerSlot: @Composable (Modifier, Boolean, Boolean) -> Unit,
+    tabletopControlsSlot: @Composable () -> Unit
+) {
+    val tokens = LocalAstryx.current
+
+    if (uiState.isLoading) {
+        LoadingSpinner(
+            fullScreen = true,
+            text = "Loading video…",
+            modifier = Modifier
+                .fillMaxSize()
+                .background(tokens.backgroundBody)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        )
+        return
+    }
+
+    if (uiState.error != null && uiState.selectedUrl.isNullOrBlank() && !uiState.useIframeFallback) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(tokens.backgroundBody)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            AppleEmptyState(
+                icon = Icons.Outlined.CloudOff,
+                title = "Unable to play video",
+                subtitle = uiState.error ?: "Check your connection or instance configuration.",
+                primaryActionLabel = "Retry",
+                onPrimaryAction = onRetry,
+                secondaryActionLabel = "Go Back",
+                onSecondaryAction = onBackClick
+            )
+        }
+        return
+    }
+
+    val infoSectionBlock: @Composable () -> Unit = {
+        uiState.video?.let { video ->
+            VideoInfoSection(
+                video = video,
+                tierDescriptions = uiState.tierDescriptions,
+                selectedTier = uiState.selectedTier,
+                selectedQualityLabel = uiState.selectedQualityLabel,
+                isSubscribed = uiState.isSubscribed,
+                onSubscribeClick = onToggleSubscription,
+                onTierSelected = onTierSelected,
+                onDownloadClick = onDownloadClick,
+                onShareClick = onShareClick,
+                onChannelClick = onChannelClick
+            )
+        }
+    }
+
+    val commentsHeaderBlock: @Composable () -> Unit = {
+        CommentsPreviewCard(
+            uiState = uiState,
+            onToggle = onToggleComments
+        )
+    }
+
+    val commentsFooterBlock: @Composable () -> Unit = {
+        CommentsLoadMoreFooter(
+            isLoadingMore = uiState.isLoadingMoreComments,
+            onLoadMore = onLoadMoreComments
+        )
+    }
+
+    val infoItems: LazyListScope.() -> Unit = {
+        item { infoSectionBlock() }
+        item { commentsHeaderBlock() }
+        if (uiState.showComments) {
+            if (uiState.isLoadingComments && uiState.comments.isEmpty()) {
+                item { CommentsLoadingIndicator() }
+            } else if (uiState.comments.isEmpty()) {
+                item { CommentsEmptyText() }
+            } else {
+                itemsIndexed(
+                    uiState.comments,
+                    key = { idx, comment -> "c_${idx}_${comment.id}" }
+                ) { _, comment ->
+                    CommentItem(comment = comment)
+                }
+                if (!uiState.commentsContinuation.isNullOrBlank()) {
+                    item { commentsFooterBlock() }
+                }
+            }
+        }
+    }
+
+    val gridInfoItems: LazyGridScope.() -> Unit = {
+        item(span = { GridItemSpan(maxLineSpan) }) { infoSectionBlock() }
+        item(span = { GridItemSpan(maxLineSpan) }) { commentsHeaderBlock() }
+        if (uiState.showComments) {
+            if (uiState.isLoadingComments && uiState.comments.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) { CommentsLoadingIndicator() }
+            } else if (uiState.comments.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) { CommentsEmptyText() }
+            } else {
+                gridItemsIndexed(
+                    uiState.comments,
+                    key = { idx, comment -> "gc_${idx}_${comment.id}" },
+                    span = { _, _ -> GridItemSpan(maxLineSpan) }
+                ) { _, comment ->
+                    CommentItem(comment = comment)
+                }
+                if (!uiState.commentsContinuation.isNullOrBlank()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { commentsFooterBlock() }
+                }
+            }
+        }
+    }
+
+    val relatedCardPadding = Modifier.padding(horizontal = 16.dp, vertical = 3.dp)
+
+    val relatedItems: LazyListScope.() -> Unit = {
+        item {
+            RelatedSectionHeader(
+                horizontalPadding = if (windowState.isCompact) 16.dp else 4.dp
+            )
+        }
+        if (uiState.isLoadingRelated && uiState.relatedVideos.isEmpty()) {
+            items(5, key = { "rel_skel_$it" }) {
+                CompactVideoRowSkeleton(
+                    modifier = if (windowState.isCompact) relatedCardPadding else Modifier
+                )
+            }
+        } else {
+            itemsIndexed(
+                uiState.relatedVideos,
+                key = { idx, item -> "${item.id}_$idx" }
+            ) { _, related ->
+                CompactVideoRow(
+                    video = related,
+                    onClick = onRelatedClick,
+                    modifier = if (windowState.isCompact) relatedCardPadding else Modifier
+                )
+            }
+        }
+    }
+
+    when {
+        windowState.isTabletop -> {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                val topPaneHeight = if (windowState.hingeTopDp > 120f) {
+                    windowState.hingeTopDp.dp
+                } else {
+                    maxHeight * 0.5f
+                }
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(topPaneHeight)
+                            .background(Color.Black)
+                            .statusBarsPadding()
+                    ) {
+                        playerSlot(Modifier.fillMaxSize(), true, !dismissedTabletop)
+                    }
+                    if (windowState.hingeHeightDp > 0f) {
+                        Spacer(modifier = Modifier.height(windowState.hingeHeightDp.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        if (!dismissedTabletop) {
+                            tabletopControlsSlot()
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(tokens.backgroundBody)
+                                    .navigationBarsPadding()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = tokens.backgroundCard,
+                                        border = BorderStroke(0.5.dp, tokens.border),
+                                        modifier = Modifier
+                                            .heightIn(min = 44.dp)
+                                            .clip(CircleShape)
+                                            .clickable(onClick = onRestoreTabletop)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Tune,
+                                                contentDescription = null,
+                                                tint = tokens.textPrimary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = "Show video controls",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = tokens.textPrimary
+                                            )
+                                        }
+                                    }
+                                }
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(2),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                    contentPadding = PaddingValues(bottom = 16.dp)
+                                ) {
+                                    gridInfoItems()
+                                    item(span = { GridItemSpan(maxLineSpan) }) {
+                                        RelatedSectionHeader()
+                                    }
+                                    gridItemsIndexed(
+                                        uiState.relatedVideos,
+                                        key = { idx, item -> "t_${item.id}_$idx" }
+                                    ) { idx, related ->
+                                        CompactVideoRow(
+                                            video = related,
+                                            onClick = onRelatedClick,
+                                            modifier = Modifier.padding(
+                                                start = if (idx % 2 == 0) 16.dp else 6.dp,
+                                                end = if (idx % 2 == 0) 6.dp else 16.dp
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        windowState.isFoldablePortraitWatch -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(tokens.backgroundBody)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black)
+                        .windowInsetsTopHeight(WindowInsets.statusBars)
+                )
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    val playerHeight = min(maxWidth * 9f / 16f, maxHeight * 0.54f)
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(playerHeight)
+                                .background(Color.Black),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            playerSlot(Modifier.fillMaxSize(), true, false)
+                        }
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .navigationBarsPadding(),
+                            contentPadding = PaddingValues(bottom = 16.dp)
+                        ) {
+                            gridInfoItems()
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                RelatedSectionHeader(horizontalPadding = 16.dp)
+                            }
+                            gridItemsIndexed(
+                                uiState.relatedVideos,
+                                key = { idx, item -> "fp_${item.id}_$idx" }
+                            ) { idx, related ->
+                                CompactVideoRow(
+                                    video = related,
+                                    onClick = onRelatedClick,
+                                    modifier = Modifier.padding(
+                                        start = if (idx % 2 == 0) 16.dp else 6.dp,
+                                        end = if (idx % 2 == 0) 6.dp else 16.dp
+                                    )
+                                )
+                            }
+                            if (uiState.isLoadingRelated && uiState.relatedVideos.isEmpty()) {
+                                items(4) { idx ->
+                                    CompactVideoRowSkeleton(
+                                        modifier = Modifier.padding(
+                                            start = if (idx % 2 == 0) 16.dp else 6.dp,
+                                            end = if (idx % 2 == 0) 6.dp else 16.dp
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        windowState.isLandscapeTwoPaneWatch -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(tokens.backgroundBody)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(if (theaterMode) Color.Black else tokens.backgroundBody)
+                        .windowInsetsTopHeight(WindowInsets.statusBars)
+                )
+                if (theaterMode) {
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        val playerHeight = min(maxWidth * 9f / 16f, maxHeight * 0.72f)
+                        val playerWidth = playerHeight * 16f / 9f
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(playerHeight)
+                                    .background(Color.Black),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                playerSlot(
+                                    Modifier
+                                        .width(playerWidth)
+                                        .fillMaxHeight(),
+                                    true,
+                                    false
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .weight(0.64f)
+                                        .fillMaxHeight()
+                                ) {
+                                    infoItems()
+                                }
+                                AppleGroupedCard(
+                                    modifier = Modifier
+                                        .weight(0.36f)
+                                        .fillMaxHeight(),
+                                    shape = RoundedCornerShape(AstryxRadius.card)
+                                ) {
+                                    LazyColumn(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        relatedItems()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Default 2-pane landscape (Tablet / Desktop / Book): rounded 16dp Cinema frame + Up Next panel
+                    val useHingeSplit = windowState.isBook && windowState.hingeStartDp > 200f
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(
+                                start = if (useHingeSplit) 0.dp else 16.dp,
+                                end = 16.dp,
+                                top = 12.dp,
+                                bottom = 12.dp
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(if (useHingeSplit) 0.dp else 18.dp)
+                    ) {
+                        val leftModifier = if (useHingeSplit) {
+                            Modifier.width(windowState.hingeStartDp.dp)
+                        } else {
+                            Modifier.weight(0.65f)
+                        }
+                        BoxWithConstraints(modifier = leftModifier.fillMaxHeight()) {
+                            val playerHeight = min(maxWidth * 9f / 16f, maxHeight * 0.64f)
+                            val frameShape = RoundedCornerShape(16.dp)
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(playerHeight)
+                                        .clip(frameShape)
+                                        .background(Color.Black)
+                                        .border(0.5.dp, tokens.border, frameShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    playerSlot(Modifier.fillMaxSize(), true, false)
+                                }
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                ) {
+                                    infoItems()
+                                }
+                            }
+                        }
+                        if (useHingeSplit && windowState.hingeWidthDp > 0f) {
+                            Spacer(modifier = Modifier.width(windowState.hingeWidthDp.dp))
+                        }
+                        val rightModifier = if (useHingeSplit) {
+                            Modifier.weight(1f)
+                        } else {
+                            Modifier.weight(0.35f)
+                        }
+                        AppleGroupedCard(
+                            modifier = rightModifier.fillMaxHeight(),
+                            shape = RoundedCornerShape(AstryxRadius.card)
+                        ) {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                relatedItems()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        else -> {
+            // Compact phones (< 600dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(tokens.backgroundBody)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black)
+                        .windowInsetsTopHeight(WindowInsets.statusBars)
+                )
+                playerSlot(Modifier.fillMaxWidth(), false, false)
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                ) {
+                    infoItems()
+                    relatedItems()
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun VideoInfoSection(
     video: VideoData,
     tierDescriptions: Map<QualityTier, String>,
@@ -891,23 +947,23 @@ private fun VideoInfoSection(
     var showFormats by remember { mutableStateOf(false) }
     var isLiked by remember { mutableStateOf(false) }
     var isDisliked by remember { mutableStateOf(false) }
+    val tokens = LocalAstryx.current
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 10.dp)
+            .padding(vertical = 12.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp)
+                .padding(horizontal = 16.dp)
         ) {
-            // Title
             if (video.title.isBlank()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.92f)
-                        .height(18.dp)
+                        .height(20.dp)
                         .clip(RoundedCornerShape(4.dp))
                 ) {
                     ShimmerEffect(modifier = Modifier.fillMaxSize())
@@ -916,7 +972,7 @@ private fun VideoInfoSection(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.58f)
-                        .height(18.dp)
+                        .height(20.dp)
                         .clip(RoundedCornerShape(4.dp))
                 ) {
                     ShimmerEffect(modifier = Modifier.fillMaxSize())
@@ -924,12 +980,12 @@ private fun VideoInfoSection(
             } else {
                 Text(
                     text = video.title,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        lineHeight = 22.sp
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 26.sp
                     ),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = tokens.textPrimary,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -937,7 +993,6 @@ private fun VideoInfoSection(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Views and publish info
             val metaString = buildString {
                 if (video.viewCountFormatted.isNotBlank()) append(video.viewCountFormatted)
                 if (video.publishedAt.isNotBlank()) {
@@ -948,14 +1003,13 @@ private fun VideoInfoSection(
             if (metaString.isNotBlank()) {
                 Text(
                     text = metaString,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = tokens.textSecondary
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Channel row
             val hasChannelInfo = video.channelTitle.isNotBlank() || video.uploader.isNotBlank()
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -965,10 +1019,10 @@ private fun VideoInfoSection(
                     ChannelAvatar(
                         avatarUrl = video.channelThumbnail.ifBlank { null },
                         channelName = video.displayChannelTitle,
-                        size = 36.dp,
+                        size = 40.dp,
                         onClick = { onChannelClick(video.displayChannelId) }
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -976,19 +1030,16 @@ private fun VideoInfoSection(
                     ) {
                         Text(
                             text = video.displayChannelTitle,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = tokens.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         if (video.subscriberCount.isNotBlank()) {
                             Text(
                                 text = video.subscriberCount,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                color = tokens.textSecondary
                             )
                         }
                     }
@@ -999,16 +1050,16 @@ private fun VideoInfoSection(
                 } else {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .size(40.dp)
+                            .clip(CircleShape)
                     ) {
                         ShimmerEffect(modifier = Modifier.fillMaxSize())
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Box(
                         modifier = Modifier
-                            .width(120.dp)
-                            .height(14.dp)
+                            .width(130.dp)
+                            .height(15.dp)
                             .clip(RoundedCornerShape(4.dp))
                     ) {
                         ShimmerEffect(modifier = Modifier.fillMaxSize())
@@ -1017,187 +1068,140 @@ private fun VideoInfoSection(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        // YouTube Action Bar: full-bleed horizontal scroll with Like/Dislike pill, Share, Download, Quality
+        // Apple pill action bar (44dp min height touch targets)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Segmented Like / Dislike pill
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = CircleShape,
+                color = tokens.backgroundCard,
+                border = BorderStroke(0.5.dp, tokens.border)
             ) {
-                Row(
-                    modifier = Modifier
-                        .clickable {
-                            isLiked = !isLiked
-                            if (isLiked) isDisliked = false
-                        }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isLiked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
-                        contentDescription = "Like",
-                        tint = if (isLiked) YTBrandRed else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .clip(CircleShape)
+                            .appleHoverFocus(CircleShape)
+                            .clickable {
+                                isLiked = !isLiked
+                                if (isLiked) isDisliked = false
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isLiked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                            contentDescription = "Like",
+                            tint = if (isLiked) tokens.accentCrimsonTint else tokens.textPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (isLiked) "Liked" else "Like",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                            color = tokens.textPrimary
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .width(0.5.dp)
+                            .height(20.dp)
+                            .background(tokens.borderEmphasized)
                     )
-                    Text(
-                        text = if (isLiked) "Liked" else "Like",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .clip(CircleShape)
+                            .appleHoverFocus(CircleShape)
+                            .clickable {
+                                isDisliked = !isDisliked
+                                if (isDisliked) isLiked = false
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isDisliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
+                            contentDescription = "Dislike",
+                            tint = if (isDisliked) tokens.accentCrimsonTint else tokens.textPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
-
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .height(16.dp)
-                        .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-                )
-
-                Box(
-                    modifier = Modifier
-                        .clickable {
-                            isDisliked = !isDisliked
-                            if (isDisliked) isLiked = false
-                        }
-                        .padding(horizontal = 10.dp, vertical = 7.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isDisliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
-                        contentDescription = "Dislike",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
             }
 
-            // Share pill
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { onShareClick() }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Share,
-                    contentDescription = "Share",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = "Share",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+            ActionPillButton(
+                icon = Icons.Filled.Share,
+                label = "Share",
+                onClick = onShareClick
+            )
 
-            // Download pill
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { onDownloadClick() }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Download,
-                    contentDescription = "Download",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = "Download",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+            ActionPillButton(
+                icon = Icons.Filled.Download,
+                label = "Download",
+                onClick = onDownloadClick
+            )
 
-            // Compact Quality picker pill
             val compactQuality = selectedQualityLabel?.takeIf { it.isNotBlank() }?.let {
                 "${selectedTier.label} • $it"
             } ?: selectedTier.label
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { showFormats = !showFormats }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Settings,
-                    contentDescription = "Quality",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = compactQuality,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1
-                )
-            }
+            ActionPillButton(
+                icon = Icons.Filled.Settings,
+                label = compactQuality,
+                onClick = { showFormats = !showFormats }
+            )
         }
 
-        // Expanded quality picker drawer: Auto / Low / Maximum (audio always merged)
         if (showFormats && tierDescriptions.isNotEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
-            Column(
+            AppleGroupedCard(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(8.dp)
+                    .padding(horizontal = 16.dp),
+                shape = RoundedCornerShape(AstryxRadius.container)
             ) {
-                QualityTier.entries.forEach { tier ->
+                val entries = QualityTier.entries
+                entries.forEachIndexed { idx, tier ->
                     val isSelected = tier == selectedTier
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clickable {
                                 onTierSelected(tier)
                                 showFormats = false
                             }
-                            .padding(vertical = 10.dp, horizontal = 12.dp),
+                            .padding(vertical = 12.dp, horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = tierDescriptions[tier] ?: tier.label,
                             style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = tokens.textPrimary,
                             modifier = Modifier.weight(1f)
                         )
                         if (isSelected) {
                             Icon(
                                 imageVector = Icons.Filled.Check,
                                 contentDescription = "Selected",
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = tokens.info,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
+                    }
+                    if (idx < entries.lastIndex) {
+                        AppleInsetDivider(startIndent = 16.dp)
                     }
                 }
             }
@@ -1206,14 +1210,48 @@ private fun VideoInfoSection(
 }
 
 @Composable
-private fun RelatedSectionHeader(horizontalPadding: androidx.compose.ui.unit.Dp = 14.dp) {
-    Text(
-        text = "Related videos",
-        style = MaterialTheme.typography.titleSmall.copy(
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold
-        ),
-        modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 10.dp)
+private fun ActionPillButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    val tokens = LocalAstryx.current
+    Surface(
+        shape = CircleShape,
+        color = tokens.backgroundCard,
+        border = BorderStroke(0.5.dp, tokens.border),
+        modifier = Modifier
+            .heightIn(min = 44.dp)
+            .clip(CircleShape)
+            .appleHoverFocus(CircleShape)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tokens.textPrimary,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                color = tokens.textPrimary,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun RelatedSectionHeader(horizontalPadding: Dp = 16.dp) {
+    AppleSectionHeader(
+        title = "Up Next",
+        modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 6.dp)
     )
 }
 
@@ -1222,65 +1260,68 @@ private fun CommentsPreviewCard(
     uiState: WatchUiState,
     onToggle: () -> Unit
 ) {
-    Column(
+    val tokens = LocalAstryx.current
+    AppleGroupedCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(AstryxRadius.container))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(AstryxRadius.container))
-            .clickable { onToggle() }
-            .padding(12.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(AstryxRadius.card),
+        onClick = onToggle
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val countLabel = uiState.commentsCount?.let { " ($it)" }
-                ?: if (uiState.comments.isNotEmpty()) " (${uiState.comments.size})" else ""
-            Text(
-                text = "Comments$countLabel",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
+        Column(modifier = Modifier.padding(14.dp)) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = if (uiState.showComments) "Hide" else "Show",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium
-                )
-                Icon(
-                    imageVector = if (uiState.showComments) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-        if (!uiState.showComments && uiState.comments.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            val topComment = uiState.comments.first()
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ChannelAvatar(
-                    avatarUrl = topComment.authorThumbnail.ifBlank { null },
-                    channelName = topComment.author,
-                    size = 22.dp
-                )
+                val countLabel = uiState.commentsCount?.let { " ($it)" }
+                    ?: if (uiState.comments.isNotEmpty()) " (${uiState.comments.size})" else ""
                 Text(
-                    text = topComment.text,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "Comments$countLabel",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = tokens.textPrimary,
+                    modifier = Modifier.weight(1f)
                 )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = if (uiState.showComments) "Hide" else "Show",
+                        color = tokens.textSecondary,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Icon(
+                        imageVector = if (uiState.showComments) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = tokens.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            if (!uiState.showComments && uiState.comments.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val topComment = uiState.comments.first()
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ChannelAvatar(
+                        avatarUrl = topComment.authorThumbnail.ifBlank { null },
+                        channelName = topComment.author,
+                        size = 24.dp
+                    )
+                    Text(
+                        text = topComment.text,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = tokens.textSecondary
+                    )
+                }
             }
         }
     }
@@ -1300,11 +1341,12 @@ private fun CommentsLoadingIndicator() {
 
 @Composable
 private fun CommentsEmptyText() {
+    val tokens = LocalAstryx.current
     Text(
         text = "No comments available",
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+        color = tokens.textSecondary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
     )
 }
 
@@ -1313,20 +1355,24 @@ private fun CommentsLoadMoreFooter(
     isLoadingMore: Boolean,
     onLoadMore: () -> Unit
 ) {
+    val tokens = LocalAstryx.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         if (isLoadingMore) {
             CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
         } else {
-            TextButton(onClick = onLoadMore) {
+            TextButton(
+                onClick = onLoadMore,
+                modifier = Modifier.heightIn(min = 44.dp)
+            ) {
                 Text(
                     text = "Load more comments",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
+                    style = MaterialTheme.typography.labelLarge,
+                    color = tokens.info
                 )
             }
         }
@@ -1338,55 +1384,64 @@ internal fun CommentItem(
     comment: Comment,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalAstryx.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ChannelAvatar(
             avatarUrl = comment.authorThumbnail.ifBlank { null },
             channelName = comment.author,
-            size = 32.dp
+            size = 34.dp
         )
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = comment.author,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = tokens.textPrimary
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = comment.displayTime,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tokens.textTertiary
                 )
             }
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = comment.text,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                color = tokens.textPrimary,
                 maxLines = 6
             )
             if (comment.likes > 0) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "👍 ${comment.likes}",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ThumbUp,
+                        contentDescription = null,
+                        tint = tokens.textSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = comment.likes.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = tokens.textSecondary
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * Always-works fallback player: the official YouTube embed iframe rendered in a
- * WebView. Used when on-device extraction and the server playback-info path
- * both fail (YouTube blocking, server yt-dlp down, etc.).
+ * Always-works fallback player: the official YouTube embed iframe rendered in a WebView.
  */
 @Composable
 fun YouTubeIframePlayer(
@@ -1394,7 +1449,6 @@ fun YouTubeIframePlayer(
     modifier: Modifier = Modifier,
     onBackClick: () -> Unit = {}
 ) {
-    val context = LocalContext.current
     val embedUrl = remember(videoId) {
         "https://www.youtube.com/embed/$videoId?autoplay=1&playsinline=1"
     }
