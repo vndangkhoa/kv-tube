@@ -155,14 +155,15 @@ export function WatchTabStrip({
     <div
       className="watch-tab-strip"
       style={{
-        width: '64px',
+        width: '74px',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        padding: '12px 0',
-        gap: '12px',
-        backgroundColor: 'var(--yt-background)',
-        borderLeft: '1px solid var(--yt-border)',
+        padding: '10px 4px',
+        gap: '8px',
+        backgroundColor: 'var(--kv-surface)',
+        border: '1px solid var(--kv-border)',
+        borderRadius: '18px',
         flexShrink: 0,
         boxSizing: 'border-box',
       }}
@@ -175,27 +176,22 @@ export function WatchTabStrip({
             type="button"
             onClick={() => onSelectTab(tab.id)}
             title={tab.label}
+            aria-label={tab.label}
             style={{
               position: 'relative',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              width: '56px',
-              height: '56px',
-              borderRadius: '12px',
-              backgroundColor: isActive ? 'var(--yt-hover)' : 'transparent',
-              color: isActive ? 'var(--yt-text-primary)' : 'var(--yt-text-secondary)',
+              width: '64px',
+              height: '54px',
+              borderRadius: '14px',
+              backgroundColor: isActive ? 'var(--kv-accent-container)' : 'transparent',
+              color: isActive ? 'var(--kv-accent)' : 'var(--kv-text-secondary)',
               border: 'none',
               cursor: 'pointer',
-              gap: '4px',
-              transition: 'all 0.15s ease',
-            }}
-            onMouseEnter={(e) => {
-              if (!isActive) e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.05)';
-            }}
-            onMouseLeave={(e) => {
-              if (!isActive) e.currentTarget.style.backgroundColor = 'transparent';
+              gap: '3px',
+              transition: 'background-color 0.15s ease, color 0.15s ease',
             }}
           >
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -206,13 +202,13 @@ export function WatchTabStrip({
                     position: 'absolute',
                     top: '-6px',
                     right: '-10px',
-                    backgroundColor: 'var(--yt-blue)',
-                    color: '#000000',
-                    fontSize: '9px',
+                    backgroundColor: 'var(--kv-accent-blue)',
+                    color: '#FFFFFF',
+                    fontSize: '10px',
                     fontWeight: 700,
-                    padding: '1px 4px',
-                    borderRadius: '8px',
-                    lineHeight: 1,
+                    padding: '1px 5px',
+                    borderRadius: '9999px',
+                    lineHeight: 1.1,
                   }}
                 >
                   {tab.badge}
@@ -224,7 +220,7 @@ export function WatchTabStrip({
                 fontSize: '10px',
                 fontWeight: isActive ? 600 : 500,
                 whiteSpace: 'nowrap',
-                maxWidth: '52px',
+                maxWidth: '62px',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
               }}

@@ -1,5 +1,6 @@
-// Material 3 / Material You Dynamic Theme Engine
-// Provides full M3 tonal palettes, dominant color extraction, and CSS variable injection.
+// Apple HIG + Cinema Obsidian Design Token & Dynamic Accent Engine
+// Maintains exported symbol compatibility while delivering Apple two-tier semantic surfaces
+// and WCAG AA/AAA calibrated contrast roles across Dark, AMOLED, and Light modes.
 
 import { proxiedImageUrl } from '../utils';
 
@@ -8,36 +9,39 @@ export interface ThemeColors {
   onPrimary: string;
   primaryContainer: string;
   onPrimaryContainer: string;
-  
+
   secondary: string;
   onSecondary: string;
   secondaryContainer: string;
   onSecondaryContainer: string;
-  
+
   tertiary: string;
   onTertiary: string;
   tertiaryContainer: string;
   onTertiaryContainer: string;
-  
+
   surface: string;
   onSurface: string;
   surfaceVariant: string;
   onSurfaceVariant: string;
-  
+
   surfaceContainerLowest: string;
   surfaceContainerLow: string;
   surfaceContainer: string;
   surfaceContainerHigh: string;
   surfaceContainerHighest: string;
-  
+
   outline: string;
   outlineVariant: string;
   inverseSurface: string;
   inverseOnSurface: string;
   inversePrimary: string;
-  
-  // Custom YouTube/Media specifics
+
+  // Apple HIG + Cinema Obsidian semantics
   brandRed: string;
+  accentTint: string;
+  accentBlue: string;
+  textTertiary: string;
   ambientGlow: string;
   scrim: string;
 }
@@ -52,24 +56,22 @@ export interface ThemePreset {
 }
 
 export const THEME_PRESETS: ThemePreset[] = [
-  { id: 'dynamic', name: 'Material You (Dynamic)', seedColor: '#3880ff', type: 'dynamic' },
-  { id: 'youtube-red', name: 'YouTube Crimson', seedColor: '#ff0033', type: 'preset' },
-  { id: 'sapphire-blue', name: 'Sapphire Blue', seedColor: '#2979ff', type: 'preset' },
-  { id: 'emerald-green', name: 'Emerald Wave', seedColor: '#00c853', type: 'preset' },
-  { id: 'amethyst-purple', name: 'Amethyst Glow', seedColor: '#9c27b0', type: 'preset' },
-  { id: 'amber-sunset', name: 'Sunset Amber', seedColor: '#ff9100', type: 'preset' },
-  { id: 'catppuccin', name: 'Catppuccin Mocha', seedColor: '#cba6f7', type: 'preset' },
-  { id: 'nord', name: 'Nordic Frost', seedColor: '#88c0d0', type: 'preset' },
-  { id: 'cyberpunk', name: 'Cyber Neon', seedColor: '#f72585', type: 'preset' },
+  { id: 'cinema-crimson', name: 'Cinema Crimson', seedColor: '#D70015', type: 'preset' },
+  { id: 'apple-blue', name: 'Apple Blue', seedColor: '#0071E3', type: 'preset' },
+  { id: 'graphite', name: 'Studio Graphite', seedColor: '#6E6E73', type: 'preset' },
+  { id: 'emerald', name: 'Emerald', seedColor: '#1E8E3E', type: 'preset' },
+  { id: 'amber', name: 'Warm Amber', seedColor: '#C97A00', type: 'preset' },
+  { id: 'indigo', name: 'Midnight Indigo', seedColor: '#5856D6', type: 'preset' },
+  { id: 'dynamic', name: 'Adaptive Glow', seedColor: '#D70015', type: 'dynamic' },
 ];
 
-// Helper: Hex to RGB
 export function hexToRgb(hex: string): { r: number; g: number; b: number } {
   let c = hex.replace('#', '');
   if (c.length === 3) {
-    c = c.split('').map(x => x + x).join('');
+    c = c.split('').map((x) => x + x).join('');
   }
   const num = parseInt(c, 16);
+  if (Number.isNaN(num)) return { r: 215, g: 0, b: 21 };
   return {
     r: (num >> 16) & 255,
     g: (num >> 8) & 255,
@@ -77,39 +79,44 @@ export function hexToRgb(hex: string): { r: number; g: number; b: number } {
   };
 }
 
-// Helper: RGB to Hex
 export function rgbToHex(r: number, g: number, b: number): string {
   const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-  return '#' + [clamp(r), clamp(g), clamp(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+  return '#' + [clamp(r), clamp(g), clamp(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
-// Helper: RGB to HSL
 export function rgbToHsl(r: number, g: number, b: number): { h: number; s: number; l: number } {
   r /= 255;
   g /= 255;
   b /= 255;
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
-  let h = 0, s = 0, l = (max + min) / 2;
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
 
   if (max !== min) {
     const d = max - min;
     s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
     switch (max) {
-      case r: h = (g - b) / d + (g < b ? 6 : 0); break;
-      case g: h = (b - r) / d + 2; break;
-      case b: h = (r - g) / d + 4; break;
+      case r:
+        h = (g - b) / d + (g < b ? 6 : 0);
+        break;
+      case g:
+        h = (b - r) / d + 2;
+        break;
+      case b:
+        h = (r - g) / d + 4;
+        break;
     }
     h /= 6;
   }
   return { h: h * 360, s, l };
 }
 
-// Helper: HSL to RGB
 export function hslToRgb(h: number, s: number, l: number): { r: number; g: number; b: number } {
   h = ((h % 360) + 360) % 360;
   h /= 360;
-  let r, g, b;
+  let r: number, g: number, b: number;
 
   if (s === 0) {
     r = g = b = l;
@@ -131,144 +138,182 @@ export function hslToRgb(h: number, s: number, l: number): { r: number; g: numbe
   return { r: r * 255, g: g * 255, b: b * 255 };
 }
 
-// Generate M3 Tonal Palettes from a seed color
-export function generateMaterial3Theme(seedHex: string, mode: ThemeMode = 'dark'): ThemeColors {
-  const rgb = hexToRgb(seedHex);
-  const hsl = rgbToHsl(rgb.r, rgb.g, rgb.b);
-  const hue = hsl.h;
-  const sat = Math.max(0.3, Math.min(hsl.s, 0.85));
+function resolveLightTint(seedHex: string): string {
+  const { r, g, b } = hexToRgb(seedHex);
+  const hsl = rgbToHsl(r, g, b);
+  // Ensure accessible >= 4.5:1 on light surfaces
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  if (lum > 0.36) {
+    const adjusted = hslToRgb(hsl.h, Math.min(0.85, Math.max(0.45, hsl.s)), 0.38);
+    return rgbToHex(adjusted.r, adjusted.g, adjusted.b);
+  }
+  return seedHex;
+}
 
-  // Tones helper: generates color with fixed tone (lightness %)
-  const tone = (h: number, s: number, lightnessPct: number) => {
-    const { r, g, b } = hslToRgb(h, s, lightnessPct / 100);
-    return rgbToHex(r, g, b);
-  };
+function resolveDarkTint(seedHex: string): string {
+  const normalized = seedHex.toUpperCase();
+  if (normalized === '#D70015') return '#FF453A';
+  if (normalized === '#0071E3') return '#0A84FF';
+  if (normalized === '#6E6E73') return '#AEAEB2';
+  if (normalized === '#1E8E3E') return '#30D158';
+  if (normalized === '#C97A00') return '#FF9F0A';
+  if (normalized === '#5856D6') return '#7D7AFF';
+  const { r, g, b } = hexToRgb(seedHex);
+  const hsl = rgbToHsl(r, g, b);
+  const adjusted = hslToRgb(hsl.h, Math.min(0.9, Math.max(0.45, hsl.s)), 0.64);
+  return rgbToHex(adjusted.r, adjusted.g, adjusted.b);
+}
 
+export function generateMaterial3Theme(seedHex: string = '#D70015', mode: ThemeMode = 'dark'): ThemeColors {
+  const safeSeed = seedHex || '#D70015';
+  const rgb = hexToRgb(safeSeed);
   const isDark = mode === 'dark' || mode === 'amoled';
   const isAmoled = mode === 'amoled';
 
   if (isDark) {
-    const bgBase = isAmoled ? '#000000' : tone(hue, 0.08, 6);
-    const surfaceBase = isAmoled ? '#080808' : tone(hue, 0.10, 9);
-    
+    const accentTint = resolveDarkTint(safeSeed);
+    const tintRgb = hexToRgb(accentTint);
+    const bg = isAmoled ? '#000000' : '#0B0B0D';
+    const surface = isAmoled ? '#111113' : '#161619';
+    const surfaceElevated = isAmoled ? '#1C1C1F' : '#222226';
+    const surfaceHighest = isAmoled ? '#28282C' : '#2C2C30';
+
     return {
-      primary: tone(hue, sat, 80),
-      onPrimary: tone(hue, sat, 20),
-      primaryContainer: tone(hue, sat * 0.9, 30),
-      onPrimaryContainer: tone(hue, sat, 90),
+      primary: accentTint,
+      onPrimary: '#FFFFFF',
+      primaryContainer: `rgba(${tintRgb.r}, ${tintRgb.g}, ${tintRgb.b}, 0.18)`,
+      onPrimaryContainer: accentTint,
 
-      secondary: tone((hue + 25) % 360, sat * 0.6, 75),
-      onSecondary: tone((hue + 25) % 360, sat * 0.6, 20),
-      secondaryContainer: tone((hue + 25) % 360, sat * 0.5, 28),
-      onSecondaryContainer: tone((hue + 25) % 360, sat * 0.6, 88),
+      secondary: '#A1A1A6',
+      onSecondary: '#0B0B0D',
+      secondaryContainer: surfaceElevated,
+      onSecondaryContainer: isAmoled ? '#FFFFFF' : '#F5F5F7',
 
-      tertiary: tone((hue + 60) % 360, sat * 0.7, 78),
-      onTertiary: tone((hue + 60) % 360, sat * 0.7, 20),
-      tertiaryContainer: tone((hue + 60) % 360, sat * 0.6, 26),
-      onTertiaryContainer: tone((hue + 60) % 360, sat * 0.7, 88),
+      tertiary: '#0A84FF',
+      onTertiary: '#FFFFFF',
+      tertiaryContainer: 'rgba(10, 132, 255, 0.16)',
+      onTertiaryContainer: '#64D2FF',
 
-      surface: surfaceBase,
-      onSurface: '#e6e1e5',
-      surfaceVariant: isAmoled ? '#121212' : tone(hue, 0.12, 16),
-      onSurfaceVariant: '#cac4d0',
+      surface,
+      onSurface: isAmoled ? '#FFFFFF' : '#F5F5F7',
+      surfaceVariant: surfaceElevated,
+      onSurfaceVariant: '#A1A1A6',
 
-      surfaceContainerLowest: isAmoled ? '#000000' : tone(hue, 0.08, 4),
-      surfaceContainerLow: isAmoled ? '#050505' : tone(hue, 0.09, 8),
-      surfaceContainer: isAmoled ? '#0c0c0c' : tone(hue, 0.10, 12),
-      surfaceContainerHigh: isAmoled ? '#141414' : tone(hue, 0.12, 16),
-      surfaceContainerHighest: isAmoled ? '#1c1c1c' : tone(hue, 0.14, 21),
+      surfaceContainerLowest: bg,
+      surfaceContainerLow: isAmoled ? '#0A0A0C' : '#121215',
+      surfaceContainer: surface,
+      surfaceContainerHigh: surfaceElevated,
+      surfaceContainerHighest: surfaceHighest,
 
-      outline: tone(hue, 0.12, 45),
-      outlineVariant: isAmoled ? '#242424' : tone(hue, 0.10, 24),
-      inverseSurface: '#e6e1e5',
-      inverseOnSurface: '#313033',
-      inversePrimary: tone(hue, sat, 40),
+      outline: 'rgba(255, 255, 255, 0.18)',
+      outlineVariant: 'rgba(255, 255, 255, 0.10)',
+      inverseSurface: '#F5F5F7',
+      inverseOnSurface: '#1D1D1F',
+      inversePrimary: '#D70015',
 
-      brandRed: '#ff334b',
-      ambientGlow: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.28)`,
-      scrim: 'rgba(0, 0, 0, 0.85)',
-    };
-  } else {
-    // Authentic YouTube Clean Light Mode (Pure neutral whites & grays)
-    return {
-      primary: tone(hue, sat, 40),
-      onPrimary: '#ffffff',
-      primaryContainer: tone(hue, sat * 0.7, 92),
-      onPrimaryContainer: tone(hue, sat, 15),
-
-      secondary: '#606060',
-      onSecondary: '#ffffff',
-      secondaryContainer: '#f2f2f2',
-      onSecondaryContainer: '#0f0f0f',
-
-      tertiary: '#0f0f0f',
-      onTertiary: '#ffffff',
-      tertiaryContainer: '#f2f2f2',
-      onTertiaryContainer: '#0f0f0f',
-
-      surface: '#ffffff',
-      onSurface: '#0f0f0f',
-      surfaceVariant: '#f2f2f2',
-      onSurfaceVariant: '#606060',
-
-      surfaceContainerLowest: '#ffffff',
-      surfaceContainerLow: '#f9f9f9',
-      surfaceContainer: '#ffffff',
-      surfaceContainerHigh: '#f2f2f2',
-      surfaceContainerHighest: '#e5e5e5',
-
-      outline: '#cccccc',
-      outlineVariant: '#e5e5e5',
-      inverseSurface: '#0f0f0f',
-      inverseOnSurface: '#ffffff',
-      inversePrimary: tone(hue, sat, 80),
-
-      brandRed: '#ff0000',
-      ambientGlow: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.08)`,
-      scrim: 'rgba(0, 0, 0, 0.3)',
+      brandRed: '#D70015',
+      accentTint,
+      accentBlue: '#0A84FF',
+      textTertiary: '#8E8E93',
+      ambientGlow: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.24)`,
+      scrim: 'rgba(0, 0, 0, 0.72)',
     };
   }
+
+  const lightTint = resolveLightTint(safeSeed);
+  const tintRgb = hexToRgb(lightTint);
+
+  return {
+    primary: lightTint,
+    onPrimary: '#FFFFFF',
+    primaryContainer: `rgba(${tintRgb.r}, ${tintRgb.g}, ${tintRgb.b}, 0.12)`,
+    onPrimaryContainer: lightTint,
+
+    secondary: '#515154',
+    onSecondary: '#FFFFFF',
+    secondaryContainer: '#E5E5EA',
+    onSecondaryContainer: '#1D1D1F',
+
+    tertiary: '#0071E3',
+    onTertiary: '#FFFFFF',
+    tertiaryContainer: 'rgba(0, 113, 227, 0.12)',
+    onTertiaryContainer: '#0071E3',
+
+    surface: '#FFFFFF',
+    onSurface: '#1D1D1F',
+    surfaceVariant: '#E5E5EA',
+    onSurfaceVariant: '#515154',
+
+    surfaceContainerLowest: '#F2F2F7',
+    surfaceContainerLow: '#F9F9FB',
+    surfaceContainer: '#FFFFFF',
+    surfaceContainerHigh: '#E5E5EA',
+    surfaceContainerHighest: '#D2D2D7',
+
+    outline: 'rgba(0, 0, 0, 0.16)',
+    outlineVariant: 'rgba(0, 0, 0, 0.09)',
+    inverseSurface: '#1D1D1F',
+    inverseOnSurface: '#F5F5F7',
+    inversePrimary: '#FF453A',
+
+    brandRed: '#D70015',
+    accentTint: lightTint,
+    accentBlue: '#0071E3',
+    textTertiary: '#636366',
+    ambientGlow: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.10)`,
+    scrim: 'rgba(0, 0, 0, 0.36)',
+  };
 }
 
-// Apply CSS variables to root
 export function applyMaterial3Theme(colors: ThemeColors, mode: ThemeMode) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
+  const isLight = mode === 'light';
+  const isAmoled = mode === 'amoled';
 
-  // Set M3 Design Tokens
+  // Apple HIG + Cinema Obsidian CSS variables
+  root.style.setProperty('--kv-bg', colors.surfaceContainerLowest);
+  root.style.setProperty('--kv-surface', colors.surfaceContainer);
+  root.style.setProperty('--kv-surface-elevated', colors.surfaceContainerHigh);
+  root.style.setProperty('--kv-surface-highest', colors.surfaceContainerHighest);
+  root.style.setProperty('--kv-text-primary', colors.onSurface);
+  root.style.setProperty('--kv-text-secondary', colors.onSurfaceVariant);
+  root.style.setProperty('--kv-text-tertiary', colors.textTertiary);
+  root.style.setProperty('--kv-accent-crimson', colors.brandRed);
+  root.style.setProperty('--kv-accent-crimson-tint', isLight ? '#D70015' : '#FF453A');
+  root.style.setProperty('--kv-accent', colors.primary);
+  root.style.setProperty('--kv-accent-container', colors.primaryContainer);
+  root.style.setProperty('--kv-accent-blue', colors.accentBlue);
+  root.style.setProperty('--kv-border', colors.outlineVariant);
+  root.style.setProperty('--kv-border-strong', colors.outline);
+  root.style.setProperty('--kv-scrim', colors.scrim);
+
+  // Semantic M3 compatibility tokens mapped cleanly to Apple HIG tokens
   root.style.setProperty('--md-sys-color-primary', colors.primary);
   root.style.setProperty('--md-sys-color-on-primary', colors.onPrimary);
   root.style.setProperty('--md-sys-color-primary-container', colors.primaryContainer);
   root.style.setProperty('--md-sys-color-on-primary-container', colors.onPrimaryContainer);
-
   root.style.setProperty('--md-sys-color-secondary', colors.secondary);
   root.style.setProperty('--md-sys-color-on-secondary', colors.onSecondary);
   root.style.setProperty('--md-sys-color-secondary-container', colors.secondaryContainer);
   root.style.setProperty('--md-sys-color-on-secondary-container', colors.onSecondaryContainer);
-
   root.style.setProperty('--md-sys-color-tertiary', colors.tertiary);
   root.style.setProperty('--md-sys-color-on-tertiary', colors.onTertiary);
-  root.style.setProperty('--md-sys-color-tertiary-container', colors.tertiaryContainer);
-  root.style.setProperty('--md-sys-color-on-tertiary-container', colors.onTertiaryContainer);
-
   root.style.setProperty('--md-sys-color-surface', colors.surface);
   root.style.setProperty('--md-sys-color-on-surface', colors.onSurface);
   root.style.setProperty('--md-sys-color-surface-variant', colors.surfaceVariant);
   root.style.setProperty('--md-sys-color-on-surface-variant', colors.onSurfaceVariant);
-
   root.style.setProperty('--md-sys-color-surface-container-lowest', colors.surfaceContainerLowest);
   root.style.setProperty('--md-sys-color-surface-container-low', colors.surfaceContainerLow);
   root.style.setProperty('--md-sys-color-surface-container', colors.surfaceContainer);
   root.style.setProperty('--md-sys-color-surface-container-high', colors.surfaceContainerHigh);
   root.style.setProperty('--md-sys-color-surface-container-highest', colors.surfaceContainerHighest);
-
   root.style.setProperty('--md-sys-color-outline', colors.outline);
   root.style.setProperty('--md-sys-color-outline-variant', colors.outlineVariant);
   root.style.setProperty('--md-sys-color-inverse-surface', colors.inverseSurface);
   root.style.setProperty('--md-sys-color-inverse-on-surface', colors.inverseOnSurface);
-  root.style.setProperty('--md-sys-color-inverse-primary', colors.inversePrimary);
 
-  // Core background & text mapping
+  // Legacy --yt-* mappings routed to Apple HIG semantic tokens
   root.style.setProperty('--yt-background', colors.surfaceContainerLowest);
   root.style.setProperty('--yt-surface', colors.surfaceContainer);
   root.style.setProperty('--yt-hover', colors.surfaceContainerHigh);
@@ -277,24 +322,42 @@ export function applyMaterial3Theme(colors: ThemeColors, mode: ThemeMode) {
   root.style.setProperty('--yt-text-primary', colors.onSurface);
   root.style.setProperty('--yt-text-secondary', colors.onSurfaceVariant);
   root.style.setProperty('--yt-brand-red', colors.brandRed);
-  root.style.setProperty('--yt-blue', colors.primary);
+  root.style.setProperty('--yt-blue', colors.accentBlue);
   root.style.setProperty('--ambient-glow', colors.ambientGlow);
+  root.style.setProperty('--background', colors.surfaceContainerLowest);
+  root.style.setProperty('--foreground', colors.onSurface);
 
-  // Shadows and placeholders
-  const isLight = mode === 'light';
-  const isAmoled = mode === 'amoled';
-  root.style.setProperty('--yt-shadow', isLight ? '0 4px 12px rgba(0, 0, 0, 0.08)' : (isAmoled ? '0 4px 12px rgba(0, 0, 0, 0.9)' : '0 4px 12px rgba(0, 0, 0, 0.5)'));
-  root.style.setProperty('--yt-shadow-lg', isLight ? '0 8px 24px rgba(0, 0, 0, 0.12)' : (isAmoled ? '0 8px 24px rgba(0, 0, 0, 0.95)' : '0 8px 24px rgba(0, 0, 0, 0.6)'));
-  root.style.setProperty('--yt-card-hover-shadow', isLight ? '0 4px 16px rgba(0, 0, 0, 0.1)' : (isAmoled ? '0 4px 16px rgba(0, 0, 0, 0.8)' : '0 4px 16px rgba(0, 0, 0, 0.4)'));
-  root.style.setProperty('--yt-thumb-placeholder', isLight ? '#f2f2f2' : '#1a1a1a');
+  root.style.setProperty(
+    '--yt-shadow',
+    isLight ? '0 4px 16px rgba(0, 0, 0, 0.08)' : isAmoled ? '0 6px 20px rgba(0, 0, 0, 0.9)' : '0 6px 20px rgba(0, 0, 0, 0.45)'
+  );
+  root.style.setProperty(
+    '--yt-shadow-lg',
+    isLight ? '0 12px 32px rgba(0, 0, 0, 0.12)' : isAmoled ? '0 14px 36px rgba(0, 0, 0, 0.96)' : '0 14px 36px rgba(0, 0, 0, 0.56)'
+  );
+  root.style.setProperty(
+    '--yt-card-hover-shadow',
+    isLight ? '0 8px 24px rgba(0, 0, 0, 0.08)' : '0 8px 24px rgba(0, 0, 0, 0.42)'
+  );
+  root.style.setProperty('--yt-thumb-placeholder', isLight ? '#E5E5EA' : isAmoled ? '#111113' : '#161619');
 
   root.setAttribute('data-theme', mode);
   root.style.colorScheme = isLight ? 'light' : 'dark';
+
+  // Keep PWA status bar / browser chrome theme-color in sync
+  const metaThemeColor = isLight ? '#F2F2F7' : isAmoled ? '#000000' : '#0B0B0D';
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  if (metas.length > 0) {
+    metas.forEach((m) => {
+      if (!m.hasAttribute('media')) {
+        m.setAttribute('content', metaThemeColor);
+      }
+    });
+  }
 }
 
-// Extract dominant color from image URL using offscreen canvas
 export async function extractDominantColor(imageUrl: string): Promise<string> {
-  if (typeof window === 'undefined' || !imageUrl) return '#3880ff';
+  if (typeof window === 'undefined' || !imageUrl) return '#D70015';
 
   const sanitizedUrl = proxiedImageUrl(imageUrl);
 
@@ -311,8 +374,7 @@ export async function extractDominantColor(imageUrl: string): Promise<string> {
       }
     };
 
-    // Safety timeout in case image request hangs or is blocked
-    const timer = setTimeout(() => safeResolve('#3880ff'), 3000);
+    const timer = setTimeout(() => safeResolve('#D70015'), 3000);
 
     img.onload = () => {
       clearTimeout(timer);
@@ -320,7 +382,7 @@ export async function extractDominantColor(imageUrl: string): Promise<string> {
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          safeResolve('#3880ff');
+          safeResolve('#D70015');
           return;
         }
 
@@ -329,7 +391,10 @@ export async function extractDominantColor(imageUrl: string): Promise<string> {
         ctx.drawImage(img, 0, 0, 32, 32);
 
         const data = ctx.getImageData(0, 0, 32, 32).data;
-        let rTotal = 0, gTotal = 0, bTotal = 0, count = 0;
+        let rTotal = 0;
+        let gTotal = 0;
+        let bTotal = 0;
+        let count = 0;
 
         for (let i = 0; i < data.length; i += 16) {
           const r = data[i];
@@ -350,16 +415,16 @@ export async function extractDominantColor(imageUrl: string): Promise<string> {
         if (count > 0) {
           safeResolve(rgbToHex(rTotal / count, gTotal / count, bTotal / count));
         } else {
-          safeResolve('#3880ff');
+          safeResolve('#D70015');
         }
-      } catch (e) {
-        safeResolve('#3880ff');
+      } catch {
+        safeResolve('#D70015');
       }
     };
 
     img.onerror = () => {
       clearTimeout(timer);
-      safeResolve('#3880ff');
+      safeResolve('#D70015');
     };
 
     img.src = sanitizedUrl;

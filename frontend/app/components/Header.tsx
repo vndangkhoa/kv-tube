@@ -8,7 +8,6 @@ import {
   IoMicOutline,
   IoCloseOutline,
   IoArrowBack,
-  IoAddOutline,
   IoNotificationsOutline,
   IoNotifications,
   IoCheckmarkDoneOutline,
@@ -17,12 +16,18 @@ import {
   IoFlashOutline,
   IoGlobeOutline,
   IoSettingsOutline,
-  IoVideocamOutline,
   IoChevronForward,
   IoCheckmark,
   IoKeypadOutline,
   IoHelpCircleOutline,
   IoColorPaletteOutline,
+  IoHome,
+  IoHomeOutline,
+  IoFlash,
+  IoPlayCircle,
+  IoPlayCircleOutline,
+  IoLibrary,
+  IoLibraryOutline,
 } from 'react-icons/io5';
 import { REGIONS, getRegionCookie, setRegionCookie } from './RegionSelector';
 import ThemeModal from './ThemeModal';
@@ -68,7 +73,7 @@ export default function Header() {
   } = useNotifications();
 
   const handleHamburgerClick = () => {
-    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
       toggleMobileMenu();
     } else if (pathname === '/watch') {
       toggleWatchDrawer();
@@ -77,7 +82,37 @@ export default function Header() {
     }
   };
 
-  // Close menus on outside click
+  // Global keyboard shortcut `/` to focus search and custom event from mobile search orb
+  useEffect(() => {
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      if (
+        e.key === '/' &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        document.activeElement?.tagName !== 'INPUT' &&
+        document.activeElement?.tagName !== 'TEXTAREA' &&
+        !(document.activeElement as HTMLElement | null)?.isContentEditable
+      ) {
+        e.preventDefault();
+        if (window.innerWidth >= 1024) {
+          inputRef.current?.focus();
+        } else {
+          setIsMobileSearchActive(true);
+        }
+      }
+    };
+    const handleOpenSearch = () => setIsMobileSearchActive(true);
+
+    window.addEventListener('keydown', handleGlobalKey);
+    window.addEventListener('kv:open-search', handleOpenSearch);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKey);
+      window.removeEventListener('kv:open-search', handleOpenSearch);
+    };
+  }, []);
+
+  // Close menus on outside click or Escape
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
@@ -88,13 +123,23 @@ export default function Header() {
         setShowNotifMenu(false);
       }
     }
-    if (showAccountMenu || showNotifMenu) {
-      document.addEventListener('mousedown', handleClickOutside);
+    function handleEsc(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setShowAccountMenu(false);
+        setShowNotifMenu(false);
+        setShowShortcutsModal(false);
+      }
     }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [showAccountMenu, showNotifMenu]);
+    if (showAccountMenu || showNotifMenu || showShortcutsModal) {
+      document.addEventListener('mousedown', handleClickOutside);
+      document.addEventListener('keydown', handleEsc);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [showAccountMenu, showNotifMenu, showShortcutsModal]);
 
-  // Sync region on mount and upon regionchange event
   useEffect(() => {
     setSelectedRegion(getRegionCookie());
     const handleRegionEvent = (e: any) => {
@@ -119,7 +164,6 @@ export default function Header() {
 
   const currentRegion = REGIONS.find((r) => r.code === selectedRegion) || REGIONS[0];
 
-  // Sync search input with URL ?q= when on /search (without useSearchParams since Header is outside Suspense)
   useEffect(() => {
     const syncFromUrl = () => {
       if (window.location.pathname === '/search') {
@@ -132,7 +176,6 @@ export default function Header() {
     return () => window.removeEventListener('popstate', syncFromUrl);
   }, [pathname]);
 
-  // Fetch search autocomplete suggestions
   useEffect(() => {
     if (!searchQuery.trim() || (!isFocused && !isMobileSearchActive)) {
       setSuggestions([]);
@@ -175,12 +218,10 @@ export default function Header() {
     }
   };
 
-  // Voice Search integration using Web Speech API
   const handleVoiceSearch = () => {
     if (typeof window === 'undefined') return;
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      alert('Voice search is not supported in your browser.');
       return;
     }
 
@@ -188,24 +229,15 @@ export default function Header() {
     recognition.lang = 'en-US';
     recognition.interimResults = false;
 
-    recognition.onstart = () => {
-      setIsListening(true);
-    };
-
+    recognition.onstart = () => setIsListening(true);
     recognition.onresult = (event: any) => {
       const transcript = event.results[0][0].transcript;
       setSearchQuery(transcript);
       setIsListening(false);
       handleSearch(undefined, transcript);
     };
-
-    recognition.onerror = () => {
-      setIsListening(false);
-    };
-
-    recognition.onend = () => {
-      setIsListening(false);
-    };
+    recognition.onerror = () => setIsListening(false);
+    recognition.onend = () => setIsListening(false);
 
     recognition.start();
   };
@@ -216,40 +248,87 @@ export default function Header() {
     }
   }, [isMobileSearchActive]);
 
+  const tabletTabs = [
+    {
+      label: 'Home',
+      path: '/',
+      active: pathname === '/',
+      icon: (a: boolean) => (a ? <IoHome size={16} /> : <IoHomeOutline size={16} />),
+    },
+    {
+      label: 'Shorts',
+      path: '/shorts',
+      active: pathname.startsWith('/shorts'),
+      icon: (a: boolean) => (a ? <IoFlash size={16} /> : <IoFlashOutline size={16} />),
+    },
+    {
+      label: 'Subs',
+      path: '/feed/subscriptions',
+      active: pathname.startsWith('/feed/subscriptions'),
+      icon: (a: boolean) => (a ? <IoPlayCircle size={16} /> : <IoPlayCircleOutline size={16} />),
+    },
+    {
+      label: 'Library',
+      path: '/feed/library',
+      active:
+        pathname.startsWith('/feed/library') ||
+        pathname.startsWith('/feed/history') ||
+        pathname.startsWith('/feed/liked') ||
+        pathname.startsWith('/feed/watch-later') ||
+        pathname.startsWith('/playlists') ||
+        pathname.startsWith('/downloads'),
+      icon: (a: boolean) => (a ? <IoLibrary size={16} /> : <IoLibraryOutline size={16} />),
+    },
+  ];
+
   return (
     <>
       <header className={`yt-header ${pathname === '/shorts' ? 'shorts-chromeless' : ''}`}>
         {!isMobileSearchActive ? (
           <>
-            {/* Left: Hamburger (Desktop only) & KV-Tube Logo */}
+            {/* Left: Sidebar Toggle & Brand */}
             <div className="yt-header-left">
               <button
+                type="button"
                 className="yt-icon-btn hamburger-btn hidden-mobile"
                 onClick={handleHamburgerClick}
-                title="Guide"
-                aria-label="Guide"
+                title="Toggle sidebar"
+                aria-label="Toggle sidebar"
               >
-                <IoMenuOutline size={24} />
+                <IoMenuOutline size={22} />
               </button>
-              <Link href="/" className="yt-logo-link" title="KV-Tube Home">
+              <Link href="/" className="yt-logo-link" title="KV-Tube Home" aria-label="KV-Tube Home">
                 <Logo size={22} showText={true} />
               </Link>
             </div>
 
-            {/* Center: Split Compound Search & Voice Button */}
+            {/* Tablet & Foldable Inner Top Tab Bar (640px - 1023px) */}
+            <nav className="yt-header-tablet-tabs" aria-label="Primary sections">
+              {tabletTabs.map((tab) => (
+                <Link
+                  key={tab.label}
+                  href={tab.path}
+                  className={`yt-header-tablet-tab ${tab.active ? 'active' : ''}`}
+                >
+                  {tab.icon(tab.active)}
+                  <span>{tab.label}</span>
+                </Link>
+              ))}
+            </nav>
+
+            {/* Center: Unified Pill Search & Voice Button (>=1024px) */}
             <div className="yt-header-center hidden-mobile">
               <form className="yt-compound-search-form" onSubmit={(e) => handleSearch(e)}>
-                <div className={`yt-search-input-box ${isFocused ? 'focused' : ''}`}>
-                  {isFocused && (
-                    <div className="yt-search-leading-icon">
-                      <SearchIcon size={16} />
-                    </div>
-                  )}
+                <div className="yt-search-input-box">
+                  <div className="yt-search-leading-icon" aria-hidden="true">
+                    <SearchIcon size={16} />
+                  </div>
                   <input
                     ref={inputRef}
                     type="text"
                     enterKeyHint="search"
-                    placeholder="Search"
+                    aria-label="Search videos"
+                    placeholder="Search KV-Tube"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     onFocus={() => {
@@ -270,6 +349,11 @@ export default function Header() {
                       }
                     }}
                   />
+                  {!searchQuery && !isFocused && (
+                    <kbd className="yt-search-kbd-hint" aria-hidden="true">
+                      /
+                    </kbd>
+                  )}
                   {searchQuery && (
                     <button
                       type="button"
@@ -278,30 +362,29 @@ export default function Header() {
                         setSearchQuery('');
                         inputRef.current?.focus();
                       }}
-                      title="Clear search query"
+                      title="Clear search"
+                      aria-label="Clear search"
                     >
                       <IoCloseOutline size={18} />
                     </button>
                   )}
                 </div>
 
-                {/* Attached Search Button with rounded-right border */}
-                <button type="submit" className="yt-search-submit-btn" title="Search">
-                  <SearchIcon size={20} />
+                <button type="submit" className="yt-search-submit-btn" title="Search" aria-label="Search">
+                  <SearchIcon size={17} />
                 </button>
               </form>
 
-              {/* Standalone Voice Search Button */}
               <button
                 type="button"
                 onClick={handleVoiceSearch}
                 className={`yt-voice-btn ${isListening ? 'listening' : ''}`}
-                title="Search with your voice"
+                title="Voice search"
+                aria-label="Voice search"
               >
-                <IoMicOutline size={20} />
+                <IoMicOutline size={19} />
               </button>
 
-              {/* Autocomplete Suggestions Dropdown */}
               {showSuggestions && suggestions.length > 0 && (
                 <div ref={suggestionsRef} className="yt-search-suggestions">
                   {suggestions.map((item, idx) => (
@@ -313,7 +396,7 @@ export default function Header() {
                         handleSearch(undefined, item);
                       }}
                     >
-                      <SearchIcon size={16} className="yt-suggestion-icon" />
+                      <SearchIcon size={15} className="yt-suggestion-icon" />
                       <span>{item}</span>
                     </div>
                   ))}
@@ -321,47 +404,44 @@ export default function Header() {
               )}
             </div>
 
-            {/* Right: Notifications, Search (Mobile & Desktop), Create, User Profile */}
+            {/* Right: Tablet Search Trigger, Notifications, Account */}
             <div className="yt-header-right">
-              {/* + Create Button */}
               <button
-                className="yt-create-pill-btn hidden-mobile"
-                onClick={() => router.push('/shorts')}
-                title="Create"
+                type="button"
+                className="yt-icon-btn visible-tablet-search"
+                style={{ display: 'none' }}
+                onClick={() => setIsMobileSearchActive(true)}
+                title="Search"
+                aria-label="Search"
               >
-                <IoAddOutline size={20} />
-                <span>Create</span>
+                <SearchIcon size={20} />
               </button>
 
-              {/* Notifications with Red Count Badge & Dropdown */}
+              {/* Notifications */}
               <div className="yt-notif-container" ref={notifMenuRef}>
                 <button
+                  type="button"
                   className="yt-icon-btn yt-notif-btn"
                   title="Notifications"
+                  aria-label="Notifications"
                   onClick={() => {
                     setShowNotifMenu(!showNotifMenu);
                     setShowAccountMenu(false);
                   }}
                 >
-                  {unreadCount > 0 ? (
-                    <IoNotifications size={22} />
-                  ) : (
-                    <IoNotificationsOutline size={22} />
-                  )}
+                  {unreadCount > 0 ? <IoNotifications size={21} /> : <IoNotificationsOutline size={21} />}
                   {unreadCount > 0 && (
-                    <span className="yt-notif-badge">
-                      {unreadCount > 9 ? '9+' : unreadCount}
-                    </span>
+                    <span className="yt-notif-badge">{unreadCount > 9 ? '9+' : unreadCount}</span>
                   )}
                 </button>
 
-                {/* Notifications Dropdown Panel */}
                 {showNotifMenu && (
                   <div className="yt-notif-dropdown">
                     <div className="yt-notif-dropdown-header">
                       <span className="yt-notif-dropdown-title">Notifications</span>
                       {unreadCount > 0 && (
                         <button
+                          type="button"
                           className="yt-notif-mark-all-btn"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -369,8 +449,8 @@ export default function Header() {
                           }}
                           title="Mark all as read"
                         >
-                          <IoCheckmarkDoneOutline size={18} />
-                          <span>Mark all as read</span>
+                          <IoCheckmarkDoneOutline size={16} />
+                          <span>Mark all read</span>
                         </button>
                       )}
                     </div>
@@ -382,12 +462,10 @@ export default function Header() {
                       </div>
                     ) : notifications.length === 0 ? (
                       <div className="yt-notif-empty">
-                        <div className="yt-notif-empty-icon">
-                          <IoNotificationsOutline size={48} />
-                        </div>
-                        <p className="yt-notif-empty-title">Your notifications live here</p>
+                        <IoNotificationsOutline size={40} style={{ opacity: 0.55 }} />
+                        <p className="yt-notif-empty-title">No new notifications</p>
                         <p className="yt-notif-empty-desc">
-                          Subscribe to your favorite channels to get notifications about their latest videos.
+                          Subscribe to channels to receive updates when new videos are posted.
                         </p>
                       </div>
                     ) : (
@@ -409,7 +487,9 @@ export default function Header() {
                                 <img
                                   src={
                                     notif.channelAvatar ||
-                                    (notif.channelId ? `/api/channel-avatar?id=${encodeURIComponent(notif.channelId)}` : '')
+                                    (notif.channelId
+                                      ? `/api/channel-avatar?id=${encodeURIComponent(notif.channelId)}`
+                                      : '')
                                   }
                                   alt={notif.channelTitle}
                                   loading="lazy"
@@ -463,19 +543,10 @@ export default function Header() {
                 )}
               </div>
 
-              {/* Mobile Search Button (Placed after notifications bell) */}
-              <button
-                className="yt-icon-btn visible-mobile"
-                onClick={() => setIsMobileSearchActive(true)}
-                title="Search"
-                aria-label="Search"
-              >
-                <SearchIcon size={22} />
-              </button>
-
-              {/* User Avatar Circle Button (Desktop only, mobile has Account tab) */}
-              <div className="yt-account-menu-container hidden-mobile" ref={accountMenuRef}>
+              {/* Account Popover (visible across mobile, tablet, and desktop) */}
+              <div className="yt-account-menu-container" ref={accountMenuRef}>
                 <button
+                  type="button"
                   className="yt-avatar-btn"
                   onClick={() => {
                     if (showAccountMenu) {
@@ -487,14 +558,14 @@ export default function Header() {
                       setShowNotifMenu(false);
                     }
                   }}
-                  title="Account"
+                  title="Account & preferences"
+                  aria-label="Account and preferences"
                 >
                   <div className="yt-avatar-circle">
                     <span>K</span>
                   </div>
                 </button>
 
-                {/* YouTube Account Dropdown Menu */}
                 {showAccountMenu && (
                   <div className="yt-account-dropdown">
                     {accountMenuView === 'main' && (
@@ -505,134 +576,43 @@ export default function Header() {
                           </div>
                           <div className="yt-account-user-meta">
                             <div className="yt-account-name">Khoa Vo</div>
-                            <div className="yt-account-handle">@khoavo</div>
+                            <div className="yt-account-handle">Self-Hosted Workspace</div>
                             <Link
-                              href="/channel/mine"
+                              href="/feed/library"
                               className="yt-account-link"
                               onClick={() => setShowAccountMenu(false)}
                             >
-                              View your channel
+                              Open Library
                             </Link>
                           </div>
                         </div>
 
                         <div className="yt-account-divider" />
 
-                        {/* Appearance / Theme Item */}
-                        <button
-                          type="button"
-                          className="yt-account-item"
-                          onClick={() => setAccountMenuView('appearance')}
-                        >
-                          <div className="yt-account-item-icon">
-                            {themeMode === 'light' ? (
-                              <IoSunnyOutline size={20} color="#ff9800" />
-                            ) : themeMode === 'amoled' ? (
-                              <IoFlashOutline size={20} color="#00ffff" />
-                            ) : (
-                              <IoMoonOutline size={20} />
-                            )}
+                        {/* Inline Apple Appearance Quick Switcher */}
+                        <div style={{ padding: '4px 6px 8px' }}>
+                          <div className="yt-segmented-control" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                            {(
+                              [
+                                { id: 'dark', label: 'Dark', icon: <IoMoonOutline size={14} /> },
+                                { id: 'amoled', label: 'OLED', icon: <IoFlashOutline size={14} /> },
+                                { id: 'light', label: 'Light', icon: <IoSunnyOutline size={14} /> },
+                              ] as const
+                            ).map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                className={`yt-segmented-btn ${themeMode === m.id ? 'active' : ''}`}
+                                style={{ justifyContent: 'center', padding: '6px 8px' }}
+                                onClick={() => setThemeMode(m.id)}
+                              >
+                                {m.icon}
+                                <span>{m.label}</span>
+                              </button>
+                            ))}
                           </div>
-                          <span className="yt-account-item-label">
-                            Appearance: {themeMode === 'amoled' ? 'AMOLED' : themeMode === 'light' ? 'Light' : 'Dark'}
-                          </span>
-                          <IoChevronForward size={18} className="yt-account-item-arrow" />
-                        </button>
-
-                        {/* Location / Region Item */}
-                        <button
-                          type="button"
-                          className="yt-account-item"
-                          onClick={() => setAccountMenuView('location')}
-                        >
-                          <div className="yt-account-item-icon" style={{ fontSize: '18px' }}>
-                            {currentRegion.flag === '🌐' ? <IoGlobeOutline size={20} /> : currentRegion.flag}
-                          </div>
-                          <span className="yt-account-item-label">
-                            Location: {currentRegion.label}
-                          </span>
-                          <IoChevronForward size={18} className="yt-account-item-arrow" />
-                        </button>
-
-                        <div className="yt-account-divider" />
-
-                        {/* Settings */}
-                        <Link
-                          href="/settings"
-                          className="yt-account-item"
-                          onClick={() => setShowAccountMenu(false)}
-                        >
-                          <div className="yt-account-item-icon">
-                            <IoSettingsOutline size={20} />
-                          </div>
-                          <span className="yt-account-item-label">Settings</span>
-                        </Link>
-
-                        {/* Keyboard Shortcuts */}
-                        <button
-                          type="button"
-                          className="yt-account-item"
-                          onClick={() => {
-                            setShowAccountMenu(false);
-                            setShowShortcutsModal(true);
-                          }}
-                        >
-                          <div className="yt-account-item-icon">
-                            <IoKeypadOutline size={20} />
-                          </div>
-                          <span className="yt-account-item-label">Keyboard shortcuts</span>
-                        </button>
-
-                        {/* Help & Diagnostics */}
-                        <Link
-                          href="/settings?tab=instance"
-                          className="yt-account-item"
-                          onClick={() => setShowAccountMenu(false)}
-                        >
-                          <div className="yt-account-item-icon">
-                            <IoHelpCircleOutline size={20} />
-                          </div>
-                          <span className="yt-account-item-label">Help & diagnostics</span>
-                        </Link>
-                      </>
-                    )}
-
-                    {/* Submenu: Appearance */}
-                    {accountMenuView === 'appearance' && (
-                      <div className="yt-account-submenu">
-                        <div className="yt-account-submenu-header">
-                          <button
-                            type="button"
-                            className="yt-account-back-btn"
-                            onClick={() => setAccountMenuView('main')}
-                            title="Back"
-                          >
-                            <IoArrowBack size={20} />
-                          </button>
-                          <span className="yt-account-submenu-title">Appearance</span>
                         </div>
-                        <div className="yt-account-divider" />
-                        <div className="yt-account-submenu-desc">
-                          Setting applies to this browser only
-                        </div>
-                        {[
-                          { id: 'dark', label: 'Dark theme' },
-                          { id: 'amoled', label: 'AMOLED (Pure Black)' },
-                          { id: 'light', label: 'Light theme' },
-                        ].map((mode) => (
-                          <button
-                            key={mode.id}
-                            type="button"
-                            className="yt-account-item"
-                            onClick={() => setThemeMode(mode.id as any)}
-                          >
-                            <div className="yt-account-check-icon">
-                              {themeMode === mode.id && <IoCheckmark size={20} />}
-                            </div>
-                            <span className="yt-account-item-label">{mode.label}</span>
-                          </button>
-                        ))}
-                        <div className="yt-account-divider" />
+
                         <button
                           type="button"
                           className="yt-account-item"
@@ -642,14 +622,63 @@ export default function Header() {
                           }}
                         >
                           <div className="yt-account-item-icon">
-                            <IoColorPaletteOutline size={20} />
+                            <IoColorPaletteOutline size={19} />
                           </div>
-                          <span className="yt-account-item-label">Custom theme & colors...</span>
+                          <span className="yt-account-item-label">Appearance & Accent</span>
                         </button>
-                      </div>
+
+                        <button
+                          type="button"
+                          className="yt-account-item"
+                          onClick={() => setAccountMenuView('location')}
+                        >
+                          <div className="yt-account-item-icon" style={{ fontSize: '17px' }}>
+                            {currentRegion.flag === '🌐' ? <IoGlobeOutline size={19} /> : currentRegion.flag}
+                          </div>
+                          <span className="yt-account-item-label">Region: {currentRegion.label}</span>
+                          <IoChevronForward size={16} className="yt-account-item-arrow" />
+                        </button>
+
+                        <div className="yt-account-divider" />
+
+                        <Link
+                          href="/settings"
+                          className="yt-account-item"
+                          onClick={() => setShowAccountMenu(false)}
+                        >
+                          <div className="yt-account-item-icon">
+                            <IoSettingsOutline size={19} />
+                          </div>
+                          <span className="yt-account-item-label">Settings</span>
+                        </Link>
+
+                        <button
+                          type="button"
+                          className="yt-account-item hidden-mobile"
+                          onClick={() => {
+                            setShowAccountMenu(false);
+                            setShowShortcutsModal(true);
+                          }}
+                        >
+                          <div className="yt-account-item-icon">
+                            <IoKeypadOutline size={19} />
+                          </div>
+                          <span className="yt-account-item-label">Keyboard shortcuts</span>
+                        </button>
+
+                        <Link
+                          href="/settings?tab=instance"
+                          className="yt-account-item"
+                          onClick={() => setShowAccountMenu(false)}
+                        >
+                          <div className="yt-account-item-icon">
+                            <IoHelpCircleOutline size={19} />
+                          </div>
+                          <span className="yt-account-item-label">Server & diagnostics</span>
+                        </Link>
+                      </>
                     )}
 
-                    {/* Submenu: Location */}
                     {accountMenuView === 'location' && (
                       <div className="yt-account-submenu">
                         <div className="yt-account-submenu-header">
@@ -658,10 +687,11 @@ export default function Header() {
                             className="yt-account-back-btn"
                             onClick={() => setAccountMenuView('main')}
                             title="Back"
+                            aria-label="Back"
                           >
-                            <IoArrowBack size={20} />
+                            <IoArrowBack size={18} />
                           </button>
-                          <span className="yt-account-submenu-title">Choose your location</span>
+                          <span className="yt-account-submenu-title">Choose region</span>
                         </div>
                         <div className="yt-account-divider" />
                         <div className="yt-account-submenu-scroll">
@@ -673,9 +703,9 @@ export default function Header() {
                               onClick={() => handleSelectRegion(r.code)}
                             >
                               <div className="yt-account-check-icon">
-                                {selectedRegion === r.code && <IoCheckmark size={20} />}
+                                {selectedRegion === r.code && <IoCheckmark size={18} />}
                               </div>
-                              <span style={{ fontSize: '18px', marginRight: '6px' }}>{r.flag}</span>
+                              <span style={{ fontSize: '17px', marginRight: '4px' }}>{r.flag}</span>
                               <span className="yt-account-item-label">{r.label}</span>
                             </button>
                           ))}
@@ -688,26 +718,29 @@ export default function Header() {
             </div>
           </>
         ) : (
-          /* Mobile Search Overlay */
+          /* Mobile & Tablet Search Overlay */
           <div className="mobile-search-bar">
             <button
               type="button"
               className="mobile-search-back"
+              aria-label="Close search"
+              title="Back"
               onClick={() => {
                 setIsMobileSearchActive(false);
                 setShowSuggestions(false);
                 setIsFocused(false);
               }}
             >
-              <IoArrowBack size={22} />
+              <IoArrowBack size={21} />
             </button>
-            <form className="search-container" onSubmit={(e) => handleSearch(e)} style={{ flex: 1 }}>
+            <form className="search-container" onSubmit={(e) => handleSearch(e)}>
               <div className="search-input-wrapper">
-                <SearchIcon size={16} className="search-input-icon" />
+                <SearchIcon size={16} className="yt-search-leading-icon" />
                 <input
                   ref={mobileInputRef}
                   type="text"
                   enterKeyHint="search"
+                  aria-label="Search KV-Tube"
                   placeholder="Search KV-Tube"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -738,12 +771,13 @@ export default function Header() {
                       mobileInputRef.current?.focus();
                     }}
                     title="Clear"
+                    aria-label="Clear search"
                   >
-                    <IoCloseOutline size={16} />
+                    <IoCloseOutline size={18} />
                   </button>
                 )}
-                <button type="submit" className="search-btn" title="Search" aria-label="Search">
-                  <SearchIcon size={18} />
+                <button type="submit" className="search-btn" title="Search" aria-label="Submit search">
+                  <SearchIcon size={17} />
                 </button>
               </div>
             </form>
@@ -758,7 +792,7 @@ export default function Header() {
                       handleSearch(undefined, item);
                     }}
                   >
-                    <SearchIcon size={16} className="yt-suggestion-icon" />
+                    <SearchIcon size={15} className="yt-suggestion-icon" />
                     <span>{item}</span>
                   </div>
                 ))}
@@ -768,17 +802,18 @@ export default function Header() {
         )}
       </header>
 
-      {/* Theme Customizer Modal */}
       <ThemeModal isOpen={isThemeModalOpen} onClose={() => setIsThemeModalOpen(false)} />
 
-      {/* Keyboard Shortcuts Modal */}
       {showShortcutsModal && (
         <div
           className="drawer-backdrop open"
           onClick={() => setShowShortcutsModal(false)}
-          style={{ zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          style={{ zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Keyboard shortcuts"
             className="yt-shortcuts-modal dropdown-animated"
             onClick={(e) => e.stopPropagation()}
           >
@@ -789,44 +824,27 @@ export default function Header() {
                 className="yt-icon-btn"
                 onClick={() => setShowShortcutsModal(false)}
                 title="Close"
-                style={{ width: '32px', height: '32px' }}
+                aria-label="Close shortcuts"
               >
                 <IoCloseOutline size={20} />
               </button>
             </div>
             <div className="yt-shortcuts-grid">
-              <div className="yt-shortcut-row">
-                <span className="yt-shortcut-desc">Play / Pause</span>
-                <span className="yt-shortcut-key">k / Space</span>
-              </div>
-              <div className="yt-shortcut-row">
-                <span className="yt-shortcut-desc">Fullscreen</span>
-                <span className="yt-shortcut-key">f</span>
-              </div>
-              <div className="yt-shortcut-row">
-                <span className="yt-shortcut-desc">Mute / Unmute</span>
-                <span className="yt-shortcut-key">m</span>
-              </div>
-              <div className="yt-shortcut-row">
-                <span className="yt-shortcut-desc">Theater mode</span>
-                <span className="yt-shortcut-key">t</span>
-              </div>
-              <div className="yt-shortcut-row">
-                <span className="yt-shortcut-desc">Seek backward 10s</span>
-                <span className="yt-shortcut-key">j</span>
-              </div>
-              <div className="yt-shortcut-row">
-                <span className="yt-shortcut-desc">Seek forward 10s</span>
-                <span className="yt-shortcut-key">l</span>
-              </div>
-              <div className="yt-shortcut-row">
-                <span className="yt-shortcut-desc">Seek 5s</span>
-                <span className="yt-shortcut-key">← / →</span>
-              </div>
-              <div className="yt-shortcut-row">
-                <span className="yt-shortcut-desc">Volume up / down</span>
-                <span className="yt-shortcut-key">↑ / ↓</span>
-              </div>
+              {[
+                ['Focus search', '/'],
+                ['Play / Pause', 'k / Space'],
+                ['Fullscreen', 'f'],
+                ['Mute / Unmute', 'm'],
+                ['Theater mode', 't'],
+                ['Seek 10s', 'j / l'],
+                ['Seek 5s', '← / →'],
+                ['Volume up / down', '↑ / ↓'],
+              ].map(([desc, key]) => (
+                <div key={desc} className="yt-shortcut-row">
+                  <span className="yt-shortcut-desc">{desc}</span>
+                  <span className="yt-shortcut-key">{key}</span>
+                </div>
+              ))}
             </div>
           </div>
         </div>

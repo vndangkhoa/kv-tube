@@ -197,119 +197,66 @@ export default function ClientSearchPage() {
   };
 
   return (
-    <div style={{ maxWidth: '1750px', margin: '0 auto', padding: '16px 24px 60px' }}>
+    <div className="kv-page">
       {/* Search Header & Unified Controls */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '14px',
-          marginBottom: '20px',
-          borderBottom: '1px solid var(--yt-border)',
-          paddingBottom: '16px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--md-sys-color-primary-container, var(--yt-hover))',
-              color: 'var(--md-sys-color-primary, var(--yt-blue))',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <IoSearchOutline size={22} />
+      <div className="kv-page-header">
+        <div className="kv-page-title-group">
+          <div className="kv-page-icon-tile">
+            <IoSearchOutline size={21} />
           </div>
           <div>
-            <h1 style={{ fontSize: '22px', fontWeight: 700, color: 'var(--yt-text-primary)', margin: '0 0 2px' }}>
-              Results for &quot;<span style={{ color: 'var(--md-sys-color-primary, var(--yt-blue))' }}>{query}</span>&quot;
+            <h1 className="kv-page-title">
+              {query ? (
+                <>
+                  Results for &quot;<span style={{ color: 'var(--kv-accent)' }}>{query}</span>&quot;
+                </>
+              ) : (
+                'Search'
+              )}
             </h1>
-            <p style={{ fontSize: '13px', color: 'var(--yt-text-secondary)', margin: 0 }}>
+            <p className="kv-page-subtitle">
               {loading ? 'Searching...' : `${results.length} results found`}
             </p>
           </div>
         </div>
 
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-          {/* Filter Toggle Button */}
           <button
             type="button"
             onClick={() => setShowFilters(!showFilters)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 16px',
-              borderRadius: '20px',
-              border: '1px solid var(--yt-border)',
-              backgroundColor: showFilters || hasActiveFilters ? 'var(--md-sys-color-primary, var(--yt-blue))' : 'var(--yt-surface)',
-              color: showFilters || hasActiveFilters ? '#ffffff' : 'var(--yt-text-primary)',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'all 0.2s',
-            }}
+            className={`kv-pill-btn ${showFilters || hasActiveFilters ? 'active' : ''}`}
           >
             <IoFilterOutline size={16} />
             <span>Filters</span>
-            {hasActiveFilters && <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#fff' }} />}
+            {hasActiveFilters && (
+              <span
+                style={{
+                  width: '6px',
+                  height: '6px',
+                  borderRadius: '50%',
+                  backgroundColor: 'var(--kv-accent-crimson)',
+                }}
+              />
+            )}
           </button>
 
-          {/* View Toggle */}
-          <div
-            style={{
-              display: 'flex',
-              backgroundColor: 'var(--yt-surface)',
-              border: '1px solid var(--yt-border)',
-              borderRadius: '20px',
-              padding: '2px',
-            }}
-          >
+          <div className="kv-segmented">
             <button
+              type="button"
               onClick={() => setViewMode('grid')}
-              style={{
-                padding: '6px 12px',
-                borderRadius: '18px',
-                border: 'none',
-                backgroundColor: viewMode === 'grid' ? 'var(--yt-hover)' : 'transparent',
-                color: viewMode === 'grid' ? 'var(--yt-text-primary)' : 'var(--yt-text-secondary)',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                fontSize: '12px',
-                fontWeight: 600,
-              }}
+              className={`kv-segmented-btn ${viewMode === 'grid' ? 'active' : ''}`}
               title="Grid View"
             >
-              <IoGridOutline size={16} />
+              <IoGridOutline size={15} />
               <span>Grid</span>
             </button>
             <button
+              type="button"
               onClick={() => setViewMode('list')}
-              style={{
-                padding: '6px 12px',
-                borderRadius: '18px',
-                border: 'none',
-                backgroundColor: viewMode === 'list' ? 'var(--yt-hover)' : 'transparent',
-                color: viewMode === 'list' ? 'var(--yt-text-primary)' : 'var(--yt-text-secondary)',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                fontSize: '12px',
-                fontWeight: 600,
-              }}
+              className={`kv-segmented-btn ${viewMode === 'list' ? 'active' : ''}`}
               title="List View"
             >
-              <IoListOutline size={16} />
+              <IoListOutline size={15} />
               <span>List</span>
             </button>
           </div>
@@ -574,15 +521,9 @@ export default function ClientSearchPage() {
           )}
         </div>
       ) : viewMode === 'grid' ? (
-        /* Unified Grid View matching Home / Trending / Subscriptions */
+        /* Unified Responsive Grid View */
         <>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-              gap: '20px',
-            }}
-          >
+          <div className="home-video-grid">
             {results.map((item, index) => {
               const itemType =
                 item.type ||

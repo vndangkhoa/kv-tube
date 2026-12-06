@@ -209,28 +209,17 @@ export default function HistoryPage() {
   }, [filteredItems]);
 
   return (
-    <div style={{ maxWidth: '1750px', margin: '0 auto', padding: '16px 24px 60px' }}>
+    <div className="kv-page">
       {/* Top Header & Search / Controls */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '16px',
-          marginBottom: '28px',
-          borderBottom: '1px solid var(--yt-border)',
-          paddingBottom: '20px',
-        }}
-      >
+      <div className="kv-page-header" style={{ paddingBottom: '20px', borderBottom: '1px solid var(--kv-separator)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
           <div
             style={{
               width: '46px',
               height: '46px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--md-sys-color-primary-container, var(--yt-hover))',
-              color: 'var(--md-sys-color-primary, var(--yt-blue))',
+              borderRadius: '14px',
+              backgroundColor: 'var(--kv-accent-container)',
+              color: 'var(--kv-accent)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -240,15 +229,13 @@ export default function HistoryPage() {
             <IoTimeOutline size={24} />
           </div>
           <div>
-            <h1 style={{ fontSize: '24px', fontWeight: 700, color: 'var(--yt-text-primary)', margin: '0 0 2px' }}>
-              Watch History
-            </h1>
-            <p style={{ fontSize: '13px', color: 'var(--yt-text-secondary)', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <h1 className="kv-page-title">Watch History</h1>
+            <p className="kv-page-subtitle" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
               <span>{filteredItems.length} {filteredItems.length === 1 ? 'video' : 'videos'} recorded</span>
               {hasInvidiousToken && (
                 <>
                   <span>·</span>
-                  <span style={{ color: 'var(--md-sys-color-primary, var(--yt-blue))', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                  <span style={{ color: 'var(--kv-accent)', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                     <IoCloudDoneOutline size={14} /> Invidious Sync Active
                   </span>
                 </>
@@ -258,27 +245,14 @@ export default function HistoryPage() {
         </div>
 
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-
           {/* Sync Invidious Button */}
           {hasInvidiousToken && (
             <button
               type="button"
               onClick={handleSyncInvidious}
               disabled={syncing}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 16px',
-                borderRadius: '20px',
-                backgroundColor: 'var(--yt-surface)',
-                border: '1px solid var(--yt-border)',
-                color: 'var(--yt-text-primary)',
-                fontSize: '13px',
-                fontWeight: 600,
-                cursor: syncing ? 'wait' : 'pointer',
-                transition: 'all 0.2s',
-              }}
+              className="kv-pill-btn"
+              style={{ cursor: syncing ? 'wait' : 'pointer' }}
               title="Sync latest Invidious watch history"
             >
               <IoRefreshOutline size={16} style={{ animation: syncing ? 'spin 1s linear infinite' : 'none' }} />
@@ -287,50 +261,20 @@ export default function HistoryPage() {
           )}
 
           {/* View Toggle */}
-          <div
-            style={{
-              display: 'flex',
-              backgroundColor: 'var(--yt-surface)',
-              border: '1px solid var(--yt-border)',
-              borderRadius: '20px',
-              padding: '2px',
-            }}
-          >
+          <div className="kv-segmented">
             <button
+              type="button"
               onClick={() => setViewMode('list')}
-              style={{
-                padding: '6px 12px',
-                borderRadius: '18px',
-                border: 'none',
-                backgroundColor: viewMode === 'list' ? 'var(--yt-hover)' : 'transparent',
-                color: viewMode === 'list' ? 'var(--yt-text-primary)' : 'var(--yt-text-secondary)',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                fontSize: '12px',
-                fontWeight: 600,
-              }}
+              className={`kv-segmented-btn ${viewMode === 'list' ? 'active' : ''}`}
               title="List View"
             >
               <IoListOutline size={16} />
               <span>List</span>
             </button>
             <button
+              type="button"
               onClick={() => setViewMode('grid')}
-              style={{
-                padding: '6px 12px',
-                borderRadius: '18px',
-                border: 'none',
-                backgroundColor: viewMode === 'grid' ? 'var(--yt-hover)' : 'transparent',
-                color: viewMode === 'grid' ? 'var(--yt-text-primary)' : 'var(--yt-text-secondary)',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                fontSize: '12px',
-                fontWeight: 600,
-              }}
+              className={`kv-segmented-btn ${viewMode === 'grid' ? 'active' : ''}`}
               title="Grid View"
             >
               <IoGridOutline size={16} />
@@ -343,28 +287,7 @@ export default function HistoryPage() {
             <button
               type="button"
               onClick={handleClearHistory}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 16px',
-                borderRadius: '20px',
-                backgroundColor: 'transparent',
-                border: '1px solid var(--yt-border)',
-                color: 'var(--yt-text-secondary)',
-                fontSize: '13px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-              }}
-              onMouseEnter={(e) => {
-                (e.currentTarget as HTMLElement).style.borderColor = 'var(--yt-brand-red)';
-                (e.currentTarget as HTMLElement).style.color = 'var(--yt-brand-red)';
-              }}
-              onMouseLeave={(e) => {
-                (e.currentTarget as HTMLElement).style.borderColor = 'var(--yt-border)';
-                (e.currentTarget as HTMLElement).style.color = 'var(--yt-text-secondary)';
-              }}
+              className="kv-pill-btn"
             >
               <IoTrashOutline size={16} />
               <span>Clear History</span>
@@ -379,9 +302,9 @@ export default function HistoryPage() {
           style={{
             padding: '12px 18px',
             borderRadius: '14px',
-            backgroundColor: 'rgba(0, 200, 83, 0.15)',
-            border: '1px solid #00c853',
-            color: '#00c853',
+            backgroundColor: 'rgba(48, 209, 88, 0.14)',
+            border: '1px solid var(--kv-green)',
+            color: 'var(--kv-green)',
             fontSize: '13px',
             fontWeight: 500,
             marginBottom: '24px',
@@ -401,41 +324,15 @@ export default function HistoryPage() {
           <LoadingSpinner text="Loading your watch history..." />
         </div>
       ) : filteredItems.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '80px 20px', color: 'var(--yt-text-secondary)' }}>
-          <div
-            style={{
-              width: '64px',
-              height: '64px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--yt-hover)',
-              color: 'var(--yt-text-secondary)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              margin: '0 auto 16px',
-            }}
-          >
-            <IoTimeOutline size={32} />
-          </div>
-          <h3 style={{ fontSize: '18px', color: 'var(--yt-text-primary)', marginBottom: '8px' }}>
+        <div className="kv-empty-state">
+          <IoTimeOutline size={44} style={{ opacity: 0.5 }} />
+          <h3 style={{ fontSize: '18px', color: 'var(--kv-label-primary)', margin: 0 }}>
             {searchQuery ? 'No matching videos found in history' : 'No watch history yet'}
           </h3>
-          <p style={{ fontSize: '14px', marginBottom: '24px', maxWidth: '400px', margin: '0 auto 24px' }}>
+          <p style={{ fontSize: '14px', maxWidth: '400px', margin: '0 0 8px', color: 'var(--kv-label-secondary)' }}>
             Videos you watch on KV-Tube will appear here with full playback progress.
           </p>
-          <Link
-            href="/"
-            style={{
-              display: 'inline-block',
-              padding: '10px 24px',
-              borderRadius: '24px',
-              backgroundColor: 'var(--md-sys-color-primary, var(--yt-blue))',
-              color: '#ffffff',
-              textDecoration: 'none',
-              fontWeight: 600,
-              fontSize: '14px',
-            }}
-          >
+          <Link href="/" className="kv-pill-primary">
             Explore Videos
           </Link>
         </div>
@@ -463,14 +360,7 @@ export default function HistoryPage() {
               </div>
               {/* Items in Grid or List */}
               {viewMode === 'grid' ? (
-                <div
-                  className="history-video-grid"
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-                    gap: '16px',
-                  }}
-                >
+                <div className="home-video-grid history-video-grid" style={{ padding: 0 }}>
                   {group.items.map((item) => {
                     const videoData: VideoData = {
                       id: item.videoId,
@@ -553,7 +443,7 @@ export default function HistoryPage() {
                             aspectRatio: '16/9',
                             borderRadius: '12px',
                             overflow: 'hidden',
-                            backgroundColor: '#121212',
+                            backgroundColor: 'var(--kv-surface-elevated)',
                             flexShrink: 0,
                             display: 'block',
                           }}

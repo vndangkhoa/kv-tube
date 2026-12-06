@@ -3734,25 +3734,26 @@ export default function MaterialiousPlayer({
           position: absolute;
           inset: 0;
           z-index: 50;
-          background: rgba(0, 0, 0, 0.45);
-          backdrop-filter: blur(4px);
+          background: rgba(0, 0, 0, 0.42);
+          backdrop-filter: blur(6px);
           display: flex;
           align-items: flex-end;
           justify-content: flex-end;
           padding: 16px;
         }
         .player-settings-modal {
-          background: rgba(24, 24, 27, 0.96);
-          backdrop-filter: blur(16px);
-          border: 1px solid rgba(255, 255, 255, 0.15);
-          border-radius: 16px;
+          background: var(--lg-bg-panel, rgba(22, 22, 26, 0.88));
+          -webkit-backdrop-filter: blur(24px) saturate(145%);
+          backdrop-filter: blur(24px) saturate(145%);
+          border: 1px solid rgba(255, 255, 255, 0.16);
+          border-radius: 20px;
           padding: 12px;
-          min-width: 250px;
+          min-width: 260px;
           max-width: 320px;
           max-height: calc(100% - 24px);
           overflow-y: auto;
-          color: #ffffff;
-          box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+          color: var(--kv-text-primary, #ffffff);
+          box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
           margin-bottom: 50px;
           margin-right: 8px;
         }

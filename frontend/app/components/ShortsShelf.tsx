@@ -63,12 +63,12 @@ export default function ShortsShelf({ shorts, loading = false }: ShortsShelfProp
       {/* Header */}
       <div className="yt-shorts-shelf-header">
         <div className="yt-shorts-shelf-title-group">
-          <ShortsIcon size={24} className="yt-shorts-shelf-icon" filled={true} />
+          <ShortsIcon size={22} className="yt-shorts-shelf-icon" filled={true} />
           <h2 className="yt-shorts-shelf-title">Shorts</h2>
         </div>
-        <button className="yt-icon-btn yt-shorts-menu-btn" title="Shorts options">
-          <IoEllipsisVertical size={20} />
-        </button>
+        <Link href="/shorts" className="kv-pill-btn" style={{ minHeight: '32px', padding: '0 14px', fontSize: '13px' }}>
+          <span>View all</span>
+        </Link>
       </div>
 
       {/* Grid of 9:16 vertical cards */}
@@ -117,9 +117,14 @@ export default function ShortsShelf({ shorts, loading = false }: ShortsShelfProp
                 </Link>
                 <div className="yt-short-views">{formatViews(short.view_count) || short.uploader || ''}</div>
               </div>
-              <button className="yt-short-action-btn" title="Action menu">
+              <Link
+                href={`/shorts?id=${encodeURIComponent(short.id)}`}
+                className="yt-short-action-btn"
+                title="Open Short"
+                aria-label={`Open ${short.title}`}
+              >
                 <IoEllipsisVertical size={16} />
-              </button>
+              </Link>
             </div>
           </div>
           );

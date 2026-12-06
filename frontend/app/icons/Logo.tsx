@@ -8,57 +8,66 @@ interface LogoProps {
 }
 
 export default function Logo({ size = 24, showText = true, region, className }: LogoProps) {
+  const iconWidth = Math.round(size * 1.25);
+  const iconHeight = Math.round(size * 0.94);
+
   return (
     <div
       className={className}
       style={{
         display: 'inline-flex',
         alignItems: 'center',
-        gap: '6px',
+        gap: '8px',
         userSelect: 'none',
       }}
     >
-      {/* Play Icon */}
+      {/* Cinema Crimson Rounded Squircle Play Emblem */}
       <svg
-        width={Math.round(size * 1.35)}
-        height={Math.round(size * 0.95)}
-        viewBox="0 0 28 20"
+        width={iconWidth}
+        height={iconHeight}
+        viewBox="0 0 32 24"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         style={{ flexShrink: 0 }}
+        aria-hidden="true"
       >
-        <path
-          d="M27.4 3.1c-.3-1.2-1.2-2.1-2.4-2.4C22.9.2 14 .2 14 .2s-8.9 0-11 .5c-1.2.3-2.1 1.2-2.4 2.4C.1 5.2.1 10 .1 10s0 4.8.5 6.9c.3 1.2 1.2 2.1 2.4 2.4 2.1.5 11 .5 11 .5s8.9 0 11-.5c1.2-.3 2.1-1.2 2.4-2.4.5-2.1.5-6.9.5-6.9s0-4.8-.5-6.9z"
-          fill="#FF0000"
+        <rect x="0.5" y="0.5" width="31" height="23" rx="7.5" fill="#D70015" />
+        <rect
+          x="0.5"
+          y="0.5"
+          width="31"
+          height="23"
+          rx="7.5"
+          stroke="rgba(255,255,255,0.22)"
+          strokeWidth="1"
         />
-        <path d="M11.2 14.3L18.5 10l-7.3-4.3v8.6z" fill="#FFFFFF" />
+        <path
+          d="M13 7.8C13 7.2 13.66 6.84 14.16 7.16L20.76 11.36C21.22 11.65 21.22 12.35 20.76 12.64L14.16 16.84C13.66 17.16 13 16.8 13 16.2V7.8Z"
+          fill="#FFFFFF"
+        />
       </svg>
 
       {showText && (
-        <div style={{ display: 'inline-flex', alignItems: 'center', position: 'relative' }}>
+        <div style={{ display: 'inline-flex', alignItems: 'baseline', gap: '3px' }}>
           <span
             style={{
-              fontSize: '19px',
-              fontWeight: 800,
-              letterSpacing: '-0.5px',
-              fontFamily: '"YouTube Sans", Inter, Roboto, sans-serif',
+              fontSize: '18px',
+              fontWeight: 700,
+              letterSpacing: '-0.03em',
+              fontFamily: 'var(--kv-font-sans)',
               lineHeight: '20px',
-              display: 'inline-flex',
-              alignItems: 'center',
+              color: 'var(--kv-text-primary)',
             }}
           >
-            <span style={{ color: '#FF0033' }}>KV</span>
-            <span style={{ color: 'var(--yt-text-primary)' }}>-Tube</span>
+            KV-Tube
           </span>
           {region && (
             <span
               style={{
-                fontSize: '10px',
-                fontWeight: 400,
-                color: 'var(--yt-text-secondary, #606060)',
-                marginLeft: '3px',
-                lineHeight: '10px',
-                transform: 'translateY(-2px)',
+                fontSize: '11px',
+                fontWeight: 500,
+                color: 'var(--kv-text-tertiary)',
+                lineHeight: '12px',
               }}
             >
               {region}

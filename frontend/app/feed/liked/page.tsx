@@ -82,40 +82,27 @@ export default function LikedVideosPage() {
   }
 
   return (
-    <div style={{ maxWidth: '1750px', margin: '0 auto', padding: '24px 24px 60px' }}>
+    <div className="kv-page">
       {/* Header Banner */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '20px',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: '28px',
-          paddingBottom: '20px',
-          borderBottom: '1px solid var(--yt-border, rgba(255,255,255,0.1))',
-        }}
-      >
+      <div className="kv-page-header" style={{ paddingBottom: '20px', borderBottom: '1px solid var(--kv-separator)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
           <div
             style={{
               width: '48px',
               height: '48px',
-              borderRadius: '50%',
-              backgroundColor: 'rgba(239, 68, 68, 0.15)',
+              borderRadius: '14px',
+              backgroundColor: 'var(--kv-accent-container)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: '#ef4444',
+              color: 'var(--kv-accent)',
             }}
           >
             <IoThumbsUp size={24} />
           </div>
           <div>
-            <h1 style={{ fontSize: '24px', fontWeight: 700, margin: '0 0 4px', color: 'var(--yt-text-primary)' }}>
-              Liked Videos
-            </h1>
-            <p style={{ fontSize: '14px', color: 'var(--yt-text-secondary)', margin: 0 }}>
+            <h1 className="kv-page-title">Liked Videos</h1>
+            <p className="kv-page-subtitle">
               {likedList.length} {likedList.length === 1 ? 'video' : 'videos'} you liked
             </p>
           </div>
@@ -124,22 +111,7 @@ export default function LikedVideosPage() {
         {/* Action Controls */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           {firstVideoId && (
-            <Link
-              href={`/watch?v=${firstVideoId}`}
-              prefetch={false}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '10px 20px',
-                borderRadius: '24px',
-                backgroundColor: 'var(--md-sys-color-primary, #3ea6ff)',
-                color: '#fff',
-                textDecoration: 'none',
-                fontWeight: 600,
-                fontSize: '14px',
-              }}
-            >
+            <Link href={`/watch?v=${firstVideoId}`} prefetch={false} className="kv-pill-primary">
               <IoPlayOutline size={18} />
               <span>Play All</span>
             </Link>
@@ -149,19 +121,7 @@ export default function LikedVideosPage() {
             <button
               type="button"
               onClick={handleClearAll}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '10px 16px',
-                borderRadius: '24px',
-                border: '1px solid var(--yt-border, rgba(255,255,255,0.15))',
-                backgroundColor: 'transparent',
-                color: 'var(--yt-text-secondary)',
-                cursor: 'pointer',
-                fontSize: '14px',
-                fontWeight: 500,
-              }}
+              className="kv-pill-btn"
             >
               <IoTrashOutline size={16} />
               <span>Clear All</span>
@@ -177,10 +137,10 @@ export default function LikedVideosPage() {
             size={18}
             style={{
               position: 'absolute',
-              left: '12px',
+              left: '14px',
               top: '50%',
               transform: 'translateY(-50%)',
-              color: 'var(--yt-text-secondary)',
+              color: 'var(--kv-label-secondary)',
             }}
           />
           <input
@@ -190,11 +150,11 @@ export default function LikedVideosPage() {
             placeholder="Search liked videos..."
             style={{
               width: '100%',
-              padding: '10px 36px 10px 38px',
-              borderRadius: '20px',
-              border: '1px solid var(--yt-border, rgba(255,255,255,0.15))',
-              backgroundColor: 'var(--yt-search-bg, rgba(255,255,255,0.06))',
-              color: 'var(--yt-text-primary)',
+              padding: '10px 36px 10px 40px',
+              borderRadius: '9999px',
+              border: '1px solid var(--kv-separator)',
+              backgroundColor: 'var(--kv-surface)',
+              color: 'var(--kv-label-primary)',
               fontSize: '14px',
               outline: 'none',
             }}
@@ -202,6 +162,7 @@ export default function LikedVideosPage() {
           {searchQuery && (
             <button
               type="button"
+              aria-label="Clear search"
               onClick={() => setSearchQuery('')}
               style={{
                 position: 'absolute',
@@ -210,7 +171,7 @@ export default function LikedVideosPage() {
                 transform: 'translateY(-50%)',
                 background: 'none',
                 border: 'none',
-                color: 'var(--yt-text-secondary)',
+                color: 'var(--kv-label-secondary)',
                 cursor: 'pointer',
               }}
             >
@@ -222,51 +183,22 @@ export default function LikedVideosPage() {
 
       {/* Grid or Empty State */}
       {mappedVideos.length === 0 ? (
-        <div
-          style={{
-            padding: '80px 24px',
-            textAlign: 'center',
-            color: 'var(--yt-text-secondary)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '12px',
-          }}
-        >
-          <IoThumbsUpOutline size={48} style={{ opacity: 0.5, marginBottom: '8px' }} />
-          <h2 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--yt-text-primary)', margin: 0 }}>
+        <div className="kv-empty-state">
+          <IoThumbsUpOutline size={44} style={{ opacity: 0.5 }} />
+          <h2 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--kv-label-primary)', margin: 0 }}>
             {searchQuery ? 'No matching liked videos found' : 'No liked videos yet'}
           </h2>
-          <p style={{ fontSize: '14px', maxWidth: '400px', margin: 0 }}>
+          <p style={{ fontSize: '14px', maxWidth: '400px', margin: 0, color: 'var(--kv-label-secondary)' }}>
             {searchQuery
               ? 'Try searching with another keyword.'
               : 'Click the thumbs up button on any video you enjoy to add it to your favorites.'}
           </p>
-          <Link
-            href="/"
-            style={{
-              marginTop: '16px',
-              display: 'inline-block',
-              padding: '10px 20px',
-              borderRadius: '20px',
-              backgroundColor: 'var(--md-sys-color-primary, #3ea6ff)',
-              color: '#fff',
-              textDecoration: 'none',
-              fontWeight: 600,
-              fontSize: '14px',
-            }}
-          >
+          <Link href="/" className="kv-pill-primary" style={{ marginTop: '8px' }}>
             Explore Videos
           </Link>
         </div>
       ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-            gap: '20px',
-          }}
-        >
+        <div className="home-video-grid" style={{ padding: 0 }}>
           {mappedVideos.map((v) => (
             <div key={v.id} style={{ position: 'relative' }}>
               <VideoCard video={v} />
@@ -274,12 +206,14 @@ export default function LikedVideosPage() {
                 type="button"
                 onClick={(e) => handleUnlike(e, v.id)}
                 title="Remove from Liked Videos"
+                aria-label="Remove from Liked Videos"
                 style={{
                   position: 'absolute',
                   top: '8px',
                   right: '8px',
-                  background: 'rgba(0,0,0,0.75)',
-                  border: 'none',
+                  background: 'rgba(11,11,13,0.78)',
+                  backdropFilter: 'blur(8px)',
+                  border: '1px solid rgba(255,255,255,0.14)',
                   borderRadius: '50%',
                   width: '32px',
                   height: '32px',
@@ -289,7 +223,6 @@ export default function LikedVideosPage() {
                   color: '#fff',
                   cursor: 'pointer',
                   zIndex: 10,
-                  transition: 'background 0.2s',
                 }}
               >
                 <IoTrashOutline size={16} />

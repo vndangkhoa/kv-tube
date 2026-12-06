@@ -1,37 +1,44 @@
 {
   "name": "KV-Tube",
   "short_name": "KV-Tube",
-  "description": "Ad-free lightweight video streaming platform with background playback",
+  "description": "Ad-free self-hosted video streaming platform with background playback",
   "start_url": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#0f0f0f",
-  "theme_color": "#0f0f0f",
+  "background_color": "#0B0B0D",
+  "theme_color": "#0B0B0D",
   "scope": "/",
   "lang": "en",
   "categories": ["entertainment", "music", "video"],
   "prefer_related_applications": false,
   "shortcuts": [
     {
-      "name": "Trending",
-      "short_name": "Trending",
-      "description": "View trending videos",
-      "url": "/feed/trending",
+      "name": "Home",
+      "short_name": "Home",
+      "description": "Open your home feed",
+      "url": "/",
+      "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Shorts",
+      "short_name": "Shorts",
+      "description": "Watch short vertical videos",
+      "url": "/shorts",
       "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
     },
     {
       "name": "Subscriptions",
-      "short_name": "Subscriptions",
+      "short_name": "Subs",
       "description": "View channel subscriptions",
       "url": "/feed/subscriptions",
       "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
     },
     {
-      "name": "History",
-      "short_name": "History",
-      "description": "View watch history",
-      "url": "/feed/history",
+      "name": "Library",
+      "short_name": "Library",
+      "description": "History, playlists, and downloads",
+      "url": "/feed/library",
       "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
     },
     {

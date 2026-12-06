@@ -2158,57 +2158,68 @@ function ShortsPageContent() {
           width: 48px;
           height: 48px;
           border-radius: 50%;
-          background-color: var(--yt-hover, #f2f2f2);
-          color: var(--yt-text-primary, #0f0f0f);
+          background-color: var(--lg-bg-clear, rgba(12, 12, 14, 0.42));
+          -webkit-backdrop-filter: blur(14px) saturate(135%);
+          backdrop-filter: blur(14px) saturate(135%);
+          color: #FFFFFF;
           display: flex;
           align-items: center;
           justify-content: center;
           transition: background-color 0.2s, transform 0.15s ease;
-          border: 1px solid var(--yt-border, #e5e5e5);
+          border: 1px solid rgba(255, 255, 255, 0.18);
+        }
+
+        [data-theme='light'] .short-action-circle {
+          background-color: var(--kv-surface);
+          color: var(--kv-text-primary);
+          border: 1px solid var(--kv-border-strong);
         }
 
         .short-action-circle:hover {
-          background-color: var(--yt-active, #e5e5e5);
           transform: scale(1.06);
         }
 
         .short-action-circle.active-like {
-          background-color: var(--md-sys-color-primary, #ff0033);
-          color: #ffffff;
+          background-color: var(--kv-accent-crimson);
+          border-color: transparent;
+          color: #FFFFFF;
         }
 
         .short-action-circle.active-dislike {
-          background-color: rgba(255, 45, 85, 0.25);
-          color: #ff2d55;
+          background-color: rgba(255, 69, 58, 0.24);
+          border-color: rgba(255, 69, 58, 0.4);
+          color: #FF453A;
         }
 
         .short-action-circle.active-comments {
-          background-color: var(--yt-active, #e5e5e5);
-          box-shadow: 0 0 12px rgba(0, 0, 0, 0.15);
+          background-color: var(--kv-accent-blue);
+          border-color: transparent;
+          color: #FFFFFF;
         }
 
         .short-action-label {
           font-size: 11px;
           font-weight: 600;
-          color: var(--yt-text-primary, #0f0f0f);
+          color: var(--kv-text-primary);
         }
 
         .short-sound-btn {
           position: absolute;
           top: 16px;
           right: 16px;
-          width: 42px;
-          height: 42px;
+          width: 44px;
+          height: 44px;
           border-radius: 50%;
-          background-color: rgba(0, 0, 0, 0.65);
-          color: #ffffff;
-          border: none;
+          background-color: rgba(12, 12, 14, 0.45);
+          color: #FFFFFF;
+          border: 1px solid rgba(255, 255, 255, 0.18);
           display: flex;
           align-items: center;
           justify-content: center;
           cursor: pointer;
           z-index: 30;
-          backdrop-filter: blur(8px);
+          -webkit-backdrop-filter: blur(14px) saturate(135%);
+          backdrop-filter: blur(14px) saturate(135%);
         }
 
         @keyframes hudPopFade {
@@ -2315,6 +2326,19 @@ function ShortsPageContent() {
             padding-right: 74px !important;
             z-index: 22 !important;
           }
+          @media (max-height: 520px) and (orientation: landscape) {
+            .short-bottom-info {
+              bottom: 18px !important;
+              padding-left: calc(82px + env(safe-area-inset-left, 0px)) !important;
+            }
+            .short-progress-bar {
+              bottom: 6px !important;
+              left: calc(82px + env(safe-area-inset-left, 0px)) !important;
+            }
+            .short-actions-toolbar {
+              bottom: 18px !important;
+            }
+          }
           .short-actions-toolbar {
             position: absolute !important;
             bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
@@ -2364,14 +2388,17 @@ function ShortsPageContent() {
           .shorts-mobile-sheet {
             position: relative;
             width: 100%;
-            height: 72vh;
-            background-color: var(--yt-surface, #0f0f0f);
-            border-top: 1px solid var(--yt-border, rgba(255, 255, 255, 0.15));
-            border-radius: 16px 16px 0 0;
+            height: 74dvh;
+            background-color: var(--lg-bg-panel);
+            -webkit-backdrop-filter: blur(var(--lg-blur-panel)) var(--lg-vibrancy);
+            backdrop-filter: blur(var(--lg-blur-panel)) var(--lg-vibrancy);
+            border-top: 1px solid var(--lg-rim-base);
+            border-radius: 28px 28px 0 0;
+            padding-bottom: env(safe-area-inset-bottom, 0px);
             display: flex;
             flex-direction: column;
             overflow: hidden;
-            box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.85);
+            box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.72);
             animation: slideUpMobile 0.25s cubic-bezier(0.16, 1, 0.3, 1);
           }
           .shorts-mobile-drag-handle {
@@ -2467,6 +2494,21 @@ function ShortsPageContent() {
             max-width: calc(100vw - 48px) !important;
             box-shadow: 0 12px 48px rgba(0, 0, 0, 0.45) !important;
             z-index: 50 !important;
+          }
+        }
+
+        /* Compact Landscape (Foldable inner / phone rotated): prevent action stack vertical collision */
+        @media (max-height: 520px) and (orientation: landscape) {
+          .short-actions-toolbar {
+            gap: 6px !important;
+            margin-bottom: 8px !important;
+          }
+          .short-action-circle {
+            width: 34px !important;
+            height: 34px !important;
+          }
+          .short-action-label {
+            display: none !important;
           }
         }
 
@@ -2575,48 +2617,44 @@ function ShortsPageContent() {
         {currentIndex > 0 && (
           <button
             type="button"
+            className="lg-floating"
             onClick={() => scrollTo('prev')}
             style={{
-              width: '46px',
-              height: '46px',
+              width: '48px',
+              height: '48px',
               borderRadius: '50%',
-              backgroundColor: 'var(--yt-surface, #ffffff)',
-              border: '1px solid var(--yt-border, #e5e5e5)',
-              color: 'var(--yt-text-primary, #0f0f0f)',
+              color: 'var(--kv-text-primary)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               cursor: 'pointer',
-              boxShadow: 'var(--yt-shadow-lg, 0 4px 16px rgba(0, 0, 0, 0.12))',
-              transition: 'all 0.2s ease',
             }}
             title="Previous short (Arrow Up / k)"
+            aria-label="Previous short"
           >
-            <IoArrowUp size={22} />
+            <IoArrowUp size={21} />
           </button>
         )}
         <button
           type="button"
+          className="lg-floating"
           onClick={() => scrollTo('next')}
           disabled={currentIndex >= shorts.length - 1}
           style={{
-            width: '46px',
-            height: '46px',
+            width: '48px',
+            height: '48px',
             borderRadius: '50%',
-            backgroundColor: 'var(--yt-surface, #ffffff)',
-            border: '1px solid var(--yt-border, #e5e5e5)',
-            color: 'var(--yt-text-primary, #0f0f0f)',
+            color: 'var(--kv-text-primary)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             cursor: currentIndex >= shorts.length - 1 ? 'not-allowed' : 'pointer',
             opacity: currentIndex >= shorts.length - 1 ? 0.35 : 1,
-            boxShadow: 'var(--yt-shadow-lg, 0 4px 16px rgba(0, 0, 0, 0.12))',
-            transition: 'all 0.2s ease',
           }}
           title="Next short (Arrow Down / j)"
+          aria-label="Next short"
         >
-          <IoArrowDown size={22} />
+          <IoArrowDown size={21} />
         </button>
       </div>
     </div>

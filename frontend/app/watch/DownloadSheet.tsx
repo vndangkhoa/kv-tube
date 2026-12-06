@@ -234,195 +234,155 @@ export default function DownloadSheet({
         <div
             role="dialog"
             aria-modal="true"
+            aria-label="Download Video and Audio"
             onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
             style={{
                 position: 'fixed',
                 inset: 0,
                 zIndex: 9999,
-                backgroundColor: 'rgba(0,0,0,0.7)',
+                backgroundColor: 'var(--kv-scrim)',
                 backdropFilter: 'blur(8px)',
+                WebkitBackdropFilter: 'blur(8px)',
                 display: 'flex',
                 alignItems: 'flex-end',
                 justifyContent: 'center',
             }}
         >
             <div
+                className="lg-floating"
                 style={{
                     width: 'min(42rem, 100%)',
-                    maxHeight: '85vh',
-                    background: '#16181d',
-                    borderTopLeftRadius: '20px',
-                    borderTopRightRadius: '20px',
-                    boxShadow: '0 -10px 40px rgba(0,0,0,0.6)',
-                    border: '1px solid rgba(255,255,255,0.08)',
+                    maxHeight: '85dvh',
+                    borderTopLeftRadius: '28px',
+                    borderTopRightRadius: '28px',
+                    borderBottom: 'none',
                     overflow: 'hidden',
                     display: 'flex',
                     flexDirection: 'column',
+                    paddingBottom: 'env(safe-area-inset-bottom, 0px)',
                     animation: 'slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
                 }}
             >
                 {/* Grab handle */}
-                <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 2px' }}>
-                    <div style={{ width: '40px', height: '4px', borderRadius: '2px', background: 'rgba(255,255,255,0.2)' }} />
+                <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 4px' }}>
+                    <div style={{ width: '36px', height: '4px', borderRadius: '9999px', background: 'var(--kv-border-strong)' }} />
                 </div>
 
                 {/* Header */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 20px 14px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 20px 14px', borderBottom: '1px solid var(--kv-border)' }}>
                     <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <IoDownloadOutline size={20} color="#0a6cff" />
-                            <p style={{ fontSize: '16px', fontWeight: 700, color: '#fff', margin: 0 }}>Tải Video & Âm thanh</p>
+                            <IoDownloadOutline size={20} color="var(--kv-accent-blue)" />
+                            <p style={{ fontSize: '17px', fontWeight: 700, color: 'var(--kv-text-primary)', margin: 0 }}>Download Media</p>
                         </div>
-                        <p style={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)', margin: '4px 0 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <p style={{ fontSize: '13px', color: 'var(--kv-text-secondary)', margin: '3px 0 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {title || 'Loading video...'}
                         </p>
                     </div>
                     <button
+                        type="button"
                         onClick={onClose}
-                        style={{
-                            background: 'rgba(255,255,255,0.08)',
-                            border: 'none',
-                            color: 'rgba(255,255,255,0.7)',
-                            cursor: 'pointer',
-                            padding: '8px',
-                            borderRadius: '50%',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            marginLeft: '12px',
-                        }}
-                        aria-label="Close"
+                        className="yt-icon-btn"
+                        aria-label="Close download sheet"
+                        title="Close"
                     >
-                        <IoClose size={18} />
+                        <IoClose size={20} />
                     </button>
                 </div>
 
-                {/* Tabs */}
-                <div style={{ display: 'flex', padding: '12px 20px 6px', gap: '8px' }}>
-                    <button
-                        onClick={() => setSelectedTab('video')}
-                        style={{
-                            flex: 1,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: '6px',
-                            padding: '10px 14px',
-                            borderRadius: '10px',
-                            border: selectedTab === 'video' ? '1px solid #0a6cff' : '1px solid rgba(255,255,255,0.08)',
-                            background: selectedTab === 'video' ? 'rgba(10, 108, 255, 0.15)' : 'rgba(255,255,255,0.03)',
-                            color: selectedTab === 'video' ? '#0a6cff' : 'rgba(255,255,255,0.7)',
-                            fontWeight: 600,
-                            fontSize: '13px',
-                            cursor: 'pointer',
-                            transition: 'all 0.15s',
-                        }}
-                    >
-                        <IoVideocamOutline size={18} />
-                        <span>Video (MP4 Full HD / HD)</span>
-                    </button>
-                    <button
-                        onClick={() => setSelectedTab('audio')}
-                        style={{
-                            flex: 1,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: '6px',
-                            padding: '10px 14px',
-                            borderRadius: '10px',
-                            border: selectedTab === 'audio' ? '1px solid #0a6cff' : '1px solid rgba(255,255,255,0.08)',
-                            background: selectedTab === 'audio' ? 'rgba(10, 108, 255, 0.15)' : 'rgba(255,255,255,0.03)',
-                            color: selectedTab === 'audio' ? '#0a6cff' : 'rgba(255,255,255,0.7)',
-                            fontWeight: 600,
-                            fontSize: '13px',
-                            cursor: 'pointer',
-                            transition: 'all 0.15s',
-                        }}
-                    >
-                        <IoMusicalNotesOutline size={18} />
-                        <span>Âm thanh (Audio Only)</span>
-                    </button>
+                {/* Segmented Tabs */}
+                <div style={{ padding: '14px 20px 6px' }}>
+                    <div className="kv-segmented" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)' }}>
+                        <button
+                            type="button"
+                            onClick={() => setSelectedTab('video')}
+                            className={`kv-segmented-btn ${selectedTab === 'video' ? 'active' : ''}`}
+                            style={{ height: '36px' }}
+                        >
+                            <IoVideocamOutline size={17} />
+                            <span>Video (MP4)</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setSelectedTab('audio')}
+                            className={`kv-segmented-btn ${selectedTab === 'audio' ? 'active' : ''}`}
+                            style={{ height: '36px' }}
+                        >
+                            <IoMusicalNotesOutline size={17} />
+                            <span>Audio Only</span>
+                        </button>
+                    </div>
                 </div>
 
                 {/* Body */}
                 <div style={{ flex: 1, overflowY: 'auto', padding: '12px 20px 24px' }}>
                     {loading && (
-                        <div style={{ textAlign: 'center', padding: '32px 0', color: 'rgba(255,255,255,0.6)' }}>
+                        <div style={{ textAlign: 'center', padding: '32px 0', color: 'var(--kv-text-secondary)' }}>
                             <div className="download-spinner" />
-                            <p style={{ fontSize: '13px', marginTop: '12px' }}>Đang tìm các độ phân giải cao nhất...</p>
+                            <p style={{ fontSize: '13px', marginTop: '12px' }}>Finding available streams...</p>
                         </div>
                     )}
 
                     {error && !loading && (
-                        <div style={{ textAlign: 'center', padding: '24px 0', color: '#ef4444' }}>
+                        <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--kv-accent-crimson-tint)' }}>
                             <IoAlertCircle size={36} />
-                            <p style={{ fontSize: '13px', marginTop: '8px', color: 'rgba(255,255,255,0.8)' }}>{error}</p>
+                            <p style={{ fontSize: '13px', marginTop: '8px', color: 'var(--kv-text-primary)' }}>{error}</p>
                         </div>
                     )}
 
                     {!loading && !error && currentList.length === 0 && (
-                        <div style={{ textAlign: 'center', padding: '24px 0', color: 'rgba(255,255,255,0.5)' }}>
-                            <p style={{ fontSize: '13px' }}>Không có định dạng {selectedTab === 'video' ? 'video' : 'âm thanh'} khả dụng.</p>
+                        <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--kv-text-secondary)' }}>
+                            <p style={{ fontSize: '14px' }}>No {selectedTab === 'video' ? 'video' : 'audio'} formats available.</p>
                         </div>
                     )}
 
                     {!loading && !error && currentList.length > 0 && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <div className="kv-grouped-card">
                             {currentList.map((opt) => (
                                 <button
                                     key={opt.id}
+                                    type="button"
                                     onClick={() => handleDownload(opt)}
                                     disabled={downloadingId === opt.id}
+                                    className="kv-grouped-row"
                                     style={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'space-between',
-                                        padding: '14px 16px',
-                                        borderRadius: '12px',
-                                        border: '1px solid rgba(255,255,255,0.06)',
-                                        background: downloadingId === opt.id ? 'rgba(10, 108, 255, 0.15)' : 'rgba(255,255,255,0.03)',
-                                        cursor: downloadingId === opt.id ? 'default' : 'pointer',
-                                        color: '#fff',
-                                        textAlign: 'left',
                                         width: '100%',
-                                        fontSize: '14px',
-                                        transition: 'all 0.15s',
-                                    }}
-                                    onMouseEnter={(e) => {
-                                        if (downloadingId !== opt.id) e.currentTarget.style.background = 'rgba(255,255,255,0.08)';
-                                    }}
-                                    onMouseLeave={(e) => {
-                                        if (downloadingId !== opt.id) e.currentTarget.style.background = 'rgba(255,255,255,0.03)';
+                                        borderLeft: 'none',
+                                        borderRight: 'none',
+                                        borderTop: 'none',
+                                        background: downloadingId === opt.id ? 'var(--kv-accent-container)' : 'transparent',
+                                        cursor: downloadingId === opt.id ? 'default' : 'pointer',
+                                        justifyContent: 'space-between',
+                                        textAlign: 'left',
                                     }}
                                 >
                                     <div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '3px' }}>
-                                            <span style={{ fontWeight: 700, fontSize: '15px' }}>{opt.label}</span>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '2px' }}>
+                                            <span style={{ fontWeight: 600, fontSize: '15px', color: 'var(--kv-text-primary)' }}>{opt.label}</span>
                                             <span style={{
                                                 fontSize: '11px',
-                                                padding: '2px 6px',
-                                                borderRadius: '5px',
-                                                background: opt.order >= 70 ? 'rgba(10, 108, 255, 0.2)' : 'rgba(255,255,255,0.1)',
-                                                color: opt.order >= 70 ? '#38bdf8' : '#0a6cff',
+                                                padding: '2px 7px',
+                                                borderRadius: '6px',
+                                                background: 'var(--kv-surface-elevated)',
+                                                color: 'var(--kv-accent-blue)',
                                                 fontWeight: 700,
                                             }}>
                                                 {opt.container}
                                             </span>
                                             {opt.order >= 80 && (
                                                 <span style={{
-                                                    fontSize: '10px',
-                                                    padding: '2px 6px',
-                                                    borderRadius: '5px',
-                                                    background: 'rgba(34, 197, 94, 0.2)',
-                                                    color: '#4ade80',
+                                                    fontSize: '11px',
+                                                    padding: '2px 7px',
+                                                    borderRadius: '6px',
+                                                    background: 'rgba(48, 209, 88, 0.16)',
+                                                    color: '#30D158',
                                                     fontWeight: 700,
                                                 }}>
                                                     HD
                                                 </span>
                                             )}
                                         </div>
-                                        <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)' }}>
+                                        <div style={{ fontSize: '12px', color: 'var(--kv-text-secondary)' }}>
                                             {opt.note || opt.resolution}
                                             {opt.size ? ` · ${opt.size}` : ''}
                                         </div>
@@ -431,17 +391,18 @@ export default function DownloadSheet({
                                         display: 'flex',
                                         alignItems: 'center',
                                         gap: '6px',
-                                        color: '#0a6cff',
+                                        color: 'var(--kv-accent-blue)',
                                         fontWeight: 600,
                                         fontSize: '13px',
+                                        flexShrink: 0,
                                     }}>
                                         {downloadingId === opt.id ? (
-                                            <span style={{ color: '#22c55e', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                                <IoCheckmarkCircle size={18} /> Đang tải...
+                                            <span style={{ color: '#30D158', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                <IoCheckmarkCircle size={18} /> Starting...
                                             </span>
                                         ) : (
                                             <>
-                                                <span>Tải về</span>
+                                                <span>Download</span>
                                                 <IoDownloadOutline size={16} />
                                             </>
                                         )}
@@ -455,17 +416,17 @@ export default function DownloadSheet({
                         <div style={{
                             marginTop: '16px',
                             padding: '12px 16px',
-                            borderRadius: '10px',
-                            background: 'rgba(34, 197, 94, 0.12)',
-                            border: '1px solid rgba(34, 197, 94, 0.3)',
+                            borderRadius: '12px',
+                            background: 'rgba(48, 209, 88, 0.14)',
+                            border: '1px solid rgba(48, 209, 88, 0.30)',
                             display: 'flex',
                             alignItems: 'center',
                             gap: '10px',
                             fontSize: '13px',
-                            color: '#4ade80',
+                            color: '#30D158',
                         }}>
                             <IoCheckmarkCircle size={20} style={{ flexShrink: 0 }} />
-                            <span>Đã bắt đầu tải video độ phân giải cao kèm âm thanh về thiết bị của bạn.</span>
+                            <span>Download started ({downloadSuccess}).</span>
                         </div>
                     )}
                 </div>
@@ -479,8 +440,8 @@ export default function DownloadSheet({
                 .download-spinner {
                     width: 28px;
                     height: 28px;
-                    border: 3px solid rgba(255,255,255,0.1);
-                    border-top-color: #0a6cff;
+                    border: 3px solid var(--kv-border);
+                    border-top-color: var(--kv-accent-blue);
                     border-radius: 50%;
                     margin: 0 auto;
                     animation: spin 0.8s linear infinite;

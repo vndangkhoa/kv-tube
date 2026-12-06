@@ -534,19 +534,19 @@ export default function SettingsPage() {
         {activeTab === 'appearance' && (
           <div>
             <div className="yt-settings-pane-header">
-              <h1 className="yt-settings-pane-title">Appearance & theme</h1>
-              <p className="yt-settings-pane-desc">Customize interface color scheme, true black AMOLED, and tonal palettes</p>
+              <h1 className="yt-settings-pane-title">Appearance &amp; theme</h1>
+              <p className="yt-settings-pane-desc">Customize Cinema Obsidian surfaces, OLED black, Light mode, and accent palette</p>
             </div>
 
             {/* Theme Mode */}
             <div className="yt-settings-section-card">
               <h2 className="yt-settings-section-heading">Theme mode</h2>
-              <p className="yt-settings-section-subtext">Choose your visual appearance preference</p>
+              <p className="yt-settings-section-subtext">Apply a Light or Cinema Obsidian Dark appearance across the app</p>
 
               <div className="yt-settings-item-row">
                 <div className="yt-settings-item-info">
                   <div className="yt-settings-item-label">Display theme</div>
-                  <div className="yt-settings-item-desc">Switch between light, standard YouTube dark, and deep AMOLED black</div>
+                  <div className="yt-settings-item-desc">Switch between Light, Cinema Obsidian Dark, and true OLED black</div>
                 </div>
                 <div className="yt-segmented-control">
                   <button
@@ -580,7 +580,7 @@ export default function SettingsPage() {
             {/* Accent Color Palette */}
             <div className="yt-settings-section-card">
               <h2 className="yt-settings-section-heading">Accent color palette</h2>
-              <p className="yt-settings-section-subtext">Material You dynamic accent tones applied across buttons and sliders</p>
+              <p className="yt-settings-section-subtext">Apple HIG accent tones applied across buttons, chips, and player sliders</p>
 
               <div className="yt-settings-item-row" style={{ alignItems: 'flex-start' }}>
                 <div className="yt-settings-item-info">

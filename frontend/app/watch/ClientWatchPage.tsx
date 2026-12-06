@@ -626,20 +626,20 @@ function VideoInfo({
                         </button>
 
                         {showMoreMenu && (
-                            <div style={{
-                                position: 'absolute',
-                                top: '100%',
-                                right: 0,
-                                marginTop: '8px',
-                                backgroundColor: 'var(--yt-surface)',
-                                border: '1px solid var(--yt-border)',
-                                borderRadius: '12px',
-                                boxShadow: 'var(--yt-shadow-lg)',
-                                zIndex: 100,
-                                minWidth: '190px',
-                                padding: '6px 0',
-                                overflow: 'hidden',
-                            }}>
+                            <div
+                                className="lg-floating"
+                                style={{
+                                    position: 'absolute',
+                                    top: '100%',
+                                    right: 0,
+                                    marginTop: '8px',
+                                    borderRadius: '16px',
+                                    zIndex: 100,
+                                    minWidth: '204px',
+                                    padding: '6px',
+                                    overflow: 'hidden',
+                                }}
+                            >
                                 {onToggleAutoplayNext && (
                                     <button
                                         onClick={() => { onToggleAutoplayNext(); setShowMoreMenu(false); }}
@@ -1957,7 +1957,16 @@ export default function ClientWatchPage() {
                 <div className="watch-main" style={{ minWidth: 0, width: '100%' }}>
                     {/* Video Player in Default (non-theater) mode */}
                     {!wideMode && (
-                        <div style={{ position: 'relative', width: '100%', aspectRatio: '16/9', backgroundColor: '#000000', borderRadius: '16px', overflow: 'hidden' }}>
+                        <div style={{
+                            position: 'relative',
+                            width: '100%',
+                            aspectRatio: '16/9',
+                            backgroundColor: '#000000',
+                            borderRadius: '16px',
+                            overflow: 'hidden',
+                            border: '1px solid var(--kv-border)',
+                            boxShadow: '0 20px 56px var(--ambient-glow, rgba(0, 0, 0, 0.45))',
+                        }}>
                             <div id="watch-player-slot" style={{ width: '100%', height: '100%' }} />
                         </div>
                     )}
@@ -2109,7 +2118,9 @@ export default function ClientWatchPage() {
                     style={{
                         position: 'fixed',
                         inset: 0,
-                        backgroundColor: 'rgba(0, 0, 0, 0.65)',
+                        backgroundColor: 'var(--kv-scrim)',
+                        backdropFilter: 'blur(8px)',
+                        WebkitBackdropFilter: 'blur(8px)',
                         zIndex: 9999,
                         display: 'flex',
                         flexDirection: 'column',
@@ -2118,31 +2129,40 @@ export default function ClientWatchPage() {
                     onClick={() => setActiveRightTab(null)}
                 >
                     <div
+                        className="lg-floating"
                         style={{
-                            maxHeight: '80vh',
-                            height: '75vh',
-                            backgroundColor: 'var(--yt-surface)',
-                            borderRadius: '16px 16px 0 0',
+                            maxHeight: '82dvh',
+                            height: '76dvh',
+                            borderRadius: '28px 28px 0 0',
+                            borderBottom: 'none',
                             overflow: 'hidden',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            paddingBottom: 'env(safe-area-inset-bottom, 0px)',
                         }}
                         onClick={(e) => e.stopPropagation()}
                     >
-                        <WatchSidePanel
-                            activeTab={activeRightTab}
-                            onSelectTab={setActiveRightTab}
-                            onClose={() => setActiveRightTab(null)}
-                            video={videoInfo}
-                            videoId={videoId}
-                            mixPlaylist={mixPlaylist}
-                            currentIndex={currentIndex}
-                            onVideoSelect={handleVideoSelect}
-                            mixTitle={mixTitle}
-                            isShuffle={isShuffle}
-                            onToggleShuffle={() => setIsShuffle(prev => !prev)}
-                            isLoop={isMixLoop}
-                            onToggleLoop={() => setIsMixLoop(prev => !prev)}
-                            isMobileSheet={true}
-                        />
+                        <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 4px', flexShrink: 0 }}>
+                            <div style={{ width: '36px', height: '4px', borderRadius: '9999px', backgroundColor: 'var(--kv-border-strong)' }} />
+                        </div>
+                        <div style={{ flex: 1, minHeight: 0 }}>
+                            <WatchSidePanel
+                                activeTab={activeRightTab}
+                                onSelectTab={setActiveRightTab}
+                                onClose={() => setActiveRightTab(null)}
+                                video={videoInfo}
+                                videoId={videoId}
+                                mixPlaylist={mixPlaylist}
+                                currentIndex={currentIndex}
+                                onVideoSelect={handleVideoSelect}
+                                mixTitle={mixTitle}
+                                isShuffle={isShuffle}
+                                onToggleShuffle={() => setIsShuffle(prev => !prev)}
+                                isLoop={isMixLoop}
+                                onToggleLoop={() => setIsMixLoop(prev => !prev)}
+                                isMobileSheet={true}
+                            />
+                        </div>
                     </div>
                 </div>
             )}
@@ -2158,10 +2178,10 @@ export default function ClientWatchPage() {
 
             {/* Responsive styles */}
             <style jsx>{`
-                @media (max-width: 1024px) {
+                @media (max-width: 1023px) {
                     .watch-page-container {
                         grid-template-columns: 1fr !important;
-                        padding: 0 12px 80px !important;
+                        padding: 0 12px 84px !important;
                         gap: 16px !important;
                     }
                     .watch-sidebar {

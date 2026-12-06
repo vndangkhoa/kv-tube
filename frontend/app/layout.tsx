@@ -1,7 +1,4 @@
-import type { Metadata } from 'next';
-import '@fontsource/roboto/400.css';
-import '@fontsource/roboto/500.css';
-import '@fontsource/roboto/700.css';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 import Header from './components/Header';
@@ -12,11 +9,13 @@ import MainContent from './components/MainContent';
 import OrientationGuard from './components/OrientationGuard';
 import PersistentPlayer from './components/PersistentPlayer';
 import { PlayerProvider } from './context/PlayerContext';
+import { ThemeProvider } from './context/ThemeContext';
+import { SidebarProvider } from './context/SidebarContext';
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://ut.khoavo.myds.me'),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://u.khoavo.vndns.net'),
   title: 'KV-Tube',
-  description: 'Ad-free lightweight video streaming platform with background playback',
+  description: 'Ad-free self-hosted video streaming platform with background playback',
   manifest: '/manifest.json',
   icons: {
     icon: [
@@ -48,17 +47,20 @@ export const metadata: Metadata = {
     'apple-mobile-web-app-status-bar-style': 'black-translucent',
     'apple-mobile-web-app-title': 'KV-Tube',
     'application-name': 'KV-Tube',
-    'theme-color': '#0f0f0f',
-    'msapplication-TileColor': '#ff0033',
+    'theme-color': '#0B0B0D',
+    'msapplication-TileColor': '#D70015',
   },
 };
 
-export const viewport = {
-  themeColor: '#0f0f0f',
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: [
+    { media: '(prefers-color-scheme: dark)', color: '#0B0B0D' },
+    { media: '(prefers-color-scheme: light)', color: '#F2F2F7' },
+  ],
 };
-
-import { ThemeProvider } from './context/ThemeContext';
-import { SidebarProvider } from './context/SidebarContext';
 
 export default function RootLayout({
   children,
@@ -80,11 +82,17 @@ export default function RootLayout({
                 try {
                   var params = new URLSearchParams(window.location.search);
                   var urlTheme = params.get('theme');
-                  var theme = urlTheme || localStorage.getItem('theme') || 'dark';
+                  var stored = localStorage.getItem('kv_theme_mode') || localStorage.getItem('theme');
+                  var theme = urlTheme || stored || 'dark';
                   if (urlTheme) {
-                    localStorage.setItem('theme', urlTheme);
+                    localStorage.setItem('kv_theme_mode', urlTheme);
+                    localStorage.setItem('theme', urlTheme === 'light' ? 'light' : 'dark');
                   }
                   document.documentElement.setAttribute('data-theme', theme);
+                  document.documentElement.style.colorScheme = theme === 'light' ? 'light' : 'dark';
+                  var tc = theme === 'light' ? '#F2F2F7' : (theme === 'amoled' ? '#000000' : '#0B0B0D');
+                  var meta = document.querySelector('meta[name="theme-color"]:not([media])');
+                  if (meta) meta.setAttribute('content', tc);
                 } catch (e) {}
               })();
             `,

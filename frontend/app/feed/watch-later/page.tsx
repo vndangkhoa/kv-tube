@@ -82,40 +82,27 @@ export default function WatchLaterPage() {
   }
 
   return (
-    <div style={{ maxWidth: '1750px', margin: '0 auto', padding: '24px 24px 60px' }}>
+    <div className="kv-page">
       {/* Header Banner */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '20px',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: '28px',
-          paddingBottom: '20px',
-          borderBottom: '1px solid var(--yt-border, rgba(255,255,255,0.1))',
-        }}
-      >
+      <div className="kv-page-header" style={{ paddingBottom: '20px', borderBottom: '1px solid var(--kv-separator)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
           <div
             style={{
               width: '48px',
               height: '48px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--md-sys-color-primary-container, rgba(62,166,255,0.15))',
+              borderRadius: '14px',
+              backgroundColor: 'var(--kv-accent-container)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: 'var(--md-sys-color-primary, #3ea6ff)',
+              color: 'var(--kv-accent)',
             }}
           >
             <IoTimeOutline size={26} />
           </div>
           <div>
-            <h1 style={{ fontSize: '24px', fontWeight: 700, margin: '0 0 4px', color: 'var(--yt-text-primary)' }}>
-              Watch Later
-            </h1>
-            <p style={{ fontSize: '14px', color: 'var(--yt-text-secondary)', margin: 0 }}>
+            <h1 className="kv-page-title">Watch Later</h1>
+            <p className="kv-page-subtitle">
               {savedList.length} {savedList.length === 1 ? 'video' : 'videos'} saved to your private library
             </p>
           </div>
@@ -124,22 +111,7 @@ export default function WatchLaterPage() {
         {/* Action Controls */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           {firstVideoId && (
-            <Link
-              href={`/watch?v=${firstVideoId}`}
-              prefetch={false}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '10px 20px',
-                borderRadius: '24px',
-                backgroundColor: 'var(--md-sys-color-primary, #3ea6ff)',
-                color: '#fff',
-                textDecoration: 'none',
-                fontWeight: 600,
-                fontSize: '14px',
-              }}
-            >
+            <Link href={`/watch?v=${firstVideoId}`} prefetch={false} className="kv-pill-primary">
               <IoPlayOutline size={18} />
               <span>Play All</span>
             </Link>
@@ -149,19 +121,7 @@ export default function WatchLaterPage() {
             <button
               type="button"
               onClick={handleClearAll}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '10px 16px',
-                borderRadius: '24px',
-                border: '1px solid var(--yt-border, rgba(255,255,255,0.15))',
-                backgroundColor: 'transparent',
-                color: 'var(--yt-text-secondary)',
-                cursor: 'pointer',
-                fontSize: '14px',
-                fontWeight: 500,
-              }}
+              className="kv-pill-btn"
             >
               <IoTrashOutline size={16} />
               <span>Clear All</span>
@@ -177,10 +137,10 @@ export default function WatchLaterPage() {
             size={18}
             style={{
               position: 'absolute',
-              left: '12px',
+              left: '14px',
               top: '50%',
               transform: 'translateY(-50%)',
-              color: 'var(--yt-text-secondary)',
+              color: 'var(--kv-label-secondary)',
             }}
           />
           <input
@@ -190,11 +150,11 @@ export default function WatchLaterPage() {
             placeholder="Search saved videos..."
             style={{
               width: '100%',
-              padding: '10px 36px 10px 38px',
-              borderRadius: '20px',
-              border: '1px solid var(--yt-border, rgba(255,255,255,0.15))',
-              backgroundColor: 'var(--yt-search-bg, rgba(255,255,255,0.06))',
-              color: 'var(--yt-text-primary)',
+              padding: '10px 36px 10px 40px',
+              borderRadius: '9999px',
+              border: '1px solid var(--kv-separator)',
+              backgroundColor: 'var(--kv-surface)',
+              color: 'var(--kv-label-primary)',
               fontSize: '14px',
               outline: 'none',
             }}
@@ -202,6 +162,7 @@ export default function WatchLaterPage() {
           {searchQuery && (
             <button
               type="button"
+              aria-label="Clear search"
               onClick={() => setSearchQuery('')}
               style={{
                 position: 'absolute',
@@ -210,7 +171,7 @@ export default function WatchLaterPage() {
                 transform: 'translateY(-50%)',
                 background: 'none',
                 border: 'none',
-                color: 'var(--yt-text-secondary)',
+                color: 'var(--kv-label-secondary)',
                 cursor: 'pointer',
               }}
             >
@@ -222,51 +183,22 @@ export default function WatchLaterPage() {
 
       {/* Grid or Empty State */}
       {mappedVideos.length === 0 ? (
-        <div
-          style={{
-            padding: '80px 24px',
-            textAlign: 'center',
-            color: 'var(--yt-text-secondary)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '12px',
-          }}
-        >
-          <IoBookmarkOutline size={48} style={{ opacity: 0.5, marginBottom: '8px' }} />
-          <h2 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--yt-text-primary)', margin: 0 }}>
+        <div className="kv-empty-state">
+          <IoBookmarkOutline size={44} style={{ opacity: 0.5 }} />
+          <h2 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--kv-label-primary)', margin: 0 }}>
             {searchQuery ? 'No matching saved videos found' : 'No videos in Watch Later'}
           </h2>
-          <p style={{ fontSize: '14px', maxWidth: '400px', margin: 0 }}>
+          <p style={{ fontSize: '14px', maxWidth: '400px', margin: 0, color: 'var(--kv-label-secondary)' }}>
             {searchQuery
               ? 'Try searching with another keyword.'
               : 'Click the "Save" bookmark button while watching any video to queue it here.'}
           </p>
-          <Link
-            href="/"
-            style={{
-              marginTop: '16px',
-              display: 'inline-block',
-              padding: '10px 20px',
-              borderRadius: '20px',
-              backgroundColor: 'var(--md-sys-color-primary, #3ea6ff)',
-              color: '#fff',
-              textDecoration: 'none',
-              fontWeight: 600,
-              fontSize: '14px',
-            }}
-          >
+          <Link href="/" className="kv-pill-primary" style={{ marginTop: '8px' }}>
             Explore Videos
           </Link>
         </div>
       ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-            gap: '20px',
-          }}
-        >
+        <div className="home-video-grid" style={{ padding: 0 }}>
           {mappedVideos.map((v) => (
             <div key={v.id} style={{ position: 'relative' }}>
               <VideoCard video={v} />
@@ -274,12 +206,14 @@ export default function WatchLaterPage() {
                 type="button"
                 onClick={(e) => handleRemove(e, v.id)}
                 title="Remove from Watch Later"
+                aria-label="Remove from Watch Later"
                 style={{
                   position: 'absolute',
                   top: '8px',
                   right: '8px',
-                  background: 'rgba(0,0,0,0.75)',
-                  border: 'none',
+                  background: 'rgba(11,11,13,0.78)',
+                  backdropFilter: 'blur(8px)',
+                  border: '1px solid rgba(255,255,255,0.14)',
                   borderRadius: '50%',
                   width: '32px',
                   height: '32px',
@@ -289,7 +223,6 @@ export default function WatchLaterPage() {
                   color: '#fff',
                   cursor: 'pointer',
                   zIndex: 10,
-                  transition: 'background 0.2s',
                 }}
               >
                 <IoTrashOutline size={16} />

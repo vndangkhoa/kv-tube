@@ -135,11 +135,11 @@ export default function SmartSuggestionsShelf({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              width: '28px',
-              height: '28px',
-              borderRadius: '50%',
-              backgroundColor: 'rgba(255, 0, 0, 0.12)',
-              color: '#ff4e45',
+              width: '32px',
+              height: '32px',
+              borderRadius: '10px',
+              backgroundColor: 'var(--kv-accent-container)',
+              color: 'var(--kv-accent)',
             }}
           >
             <IoSparkles size={16} />
@@ -149,10 +149,11 @@ export default function SmartSuggestionsShelf({
             style={{
               fontSize: '12px',
               fontWeight: 500,
-              padding: '2px 8px',
-              borderRadius: '12px',
-              backgroundColor: 'var(--yt-hover, rgba(255, 255, 255, 0.08))',
-              color: 'var(--yt-text-secondary, #aaa)',
+              padding: '3px 10px',
+              borderRadius: '9999px',
+              backgroundColor: 'var(--kv-surface)',
+              border: '1px solid var(--kv-border)',
+              color: 'var(--kv-text-secondary)',
             }}
           >
             Based on what you&apos;ve watched

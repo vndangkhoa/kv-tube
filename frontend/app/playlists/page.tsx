@@ -139,40 +139,27 @@ export default function PlaylistsPage() {
   }
 
   return (
-    <div style={{ maxWidth: '1750px', margin: '0 auto', padding: '24px 24px 60px' }}>
+    <div className="kv-page">
       {/* Header Banner */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '20px',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: '28px',
-          paddingBottom: '20px',
-          borderBottom: '1px solid var(--yt-border, rgba(255,255,255,0.1))',
-        }}
-      >
+      <div className="kv-page-header" style={{ paddingBottom: '20px', borderBottom: '1px solid var(--kv-separator)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
           <div
             style={{
               width: '48px',
               height: '48px',
-              borderRadius: '50%',
-              backgroundColor: 'rgba(168, 85, 247, 0.15)',
+              borderRadius: '14px',
+              backgroundColor: 'var(--kv-accent-container)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: '#a855f7',
+              color: 'var(--kv-accent)',
             }}
           >
             <IoListOutline size={26} />
           </div>
           <div>
-            <h1 style={{ fontSize: '24px', fontWeight: 700, margin: '0 0 4px', color: 'var(--yt-text-primary)' }}>
-              Playlists
-            </h1>
-            <p style={{ fontSize: '14px', color: 'var(--yt-text-secondary)', margin: 0 }}>
+            <h1 className="kv-page-title">Playlists</h1>
+            <p className="kv-page-subtitle">
               {playlists.length} {playlists.length === 1 ? 'playlist' : 'playlists'} available
               {hasToken ? ' · Invidious synced' : ' · Local storage'}
             </p>
@@ -182,19 +169,7 @@ export default function PlaylistsPage() {
         <button
           type="button"
           onClick={() => setShowCreateModal(true)}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '10px 20px',
-            borderRadius: '24px',
-            backgroundColor: 'var(--md-sys-color-primary, #3ea6ff)',
-            color: '#fff',
-            border: 'none',
-            cursor: 'pointer',
-            fontWeight: 600,
-            fontSize: '14px',
-          }}
+          className="kv-pill-primary"
         >
           <IoAddOutline size={20} />
           <span>New Playlist</span>
@@ -203,58 +178,33 @@ export default function PlaylistsPage() {
 
       {/* Playlist Grid */}
       {playlists.length === 0 ? (
-        <div
-          style={{
-            padding: '80px 24px',
-            textAlign: 'center',
-            color: 'var(--yt-text-secondary)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '12px',
-          }}
-        >
-          <IoFolderOutline size={52} style={{ opacity: 0.5, marginBottom: '8px' }} />
-          <h2 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--yt-text-primary)', margin: 0 }}>
+        <div className="kv-empty-state">
+          <IoFolderOutline size={48} style={{ opacity: 0.5 }} />
+          <h2 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--kv-label-primary)', margin: 0 }}>
             No playlists found
           </h2>
-          <p style={{ fontSize: '14px', maxWidth: '420px', margin: 0 }}>
+          <p style={{ fontSize: '14px', maxWidth: '420px', margin: 0, color: 'var(--kv-label-secondary)' }}>
             Organize your favorite videos, songs, and shows into custom playlists.
           </p>
           <button
             type="button"
             onClick={() => setShowCreateModal(true)}
-            style={{
-              marginTop: '16px',
-              padding: '10px 20px',
-              borderRadius: '20px',
-              backgroundColor: 'var(--md-sys-color-primary, #3ea6ff)',
-              color: '#fff',
-              border: 'none',
-              cursor: 'pointer',
-              fontWeight: 600,
-              fontSize: '14px',
-            }}
+            className="kv-pill-primary"
+            style={{ marginTop: '8px' }}
           >
             Create Your First Playlist
           </button>
         </div>
       ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-            gap: '24px',
-          }}
-        >
+        <div className="home-video-grid" style={{ padding: 0 }}>
           {playlists.map((p) => (
             <div
               key={p.id}
               style={{
-                borderRadius: '12px',
+                borderRadius: '16px',
                 overflow: 'hidden',
-                backgroundColor: 'var(--yt-hover-bg, rgba(255,255,255,0.04))',
-                border: '1px solid var(--yt-border, rgba(255,255,255,0.08))',
+                backgroundColor: 'var(--kv-surface)',
+                border: '1px solid var(--kv-separator)',
                 display: 'flex',
                 flexDirection: 'column',
               }}
@@ -266,7 +216,7 @@ export default function PlaylistsPage() {
                   position: 'relative',
                   width: '100%',
                   aspectRatio: '16/9',
-                  backgroundColor: '#1f242c',
+                  backgroundColor: 'var(--kv-surface-elevated)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -281,7 +231,7 @@ export default function PlaylistsPage() {
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   />
                 ) : (
-                  <IoListOutline size={48} color="rgba(255,255,255,0.3)" />
+                  <IoListOutline size={48} style={{ color: 'var(--kv-label-tertiary)' }} />
                 )}
 
                 {/* Right overlay banner showing video count */}
@@ -292,7 +242,8 @@ export default function PlaylistsPage() {
                     right: 0,
                     bottom: 0,
                     width: '38%',
-                    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+                    backgroundColor: 'rgba(11, 11, 13, 0.72)',
+                    backdropFilter: 'blur(10px)',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
@@ -314,7 +265,7 @@ export default function PlaylistsPage() {
                     style={{
                       fontSize: '16px',
                       fontWeight: 600,
-                      color: 'var(--yt-text-primary)',
+                      color: 'var(--kv-label-primary)',
                       textDecoration: 'none',
                       display: '-webkit-box',
                       WebkitLineClamp: 2,
@@ -331,17 +282,17 @@ export default function PlaylistsPage() {
                       alignItems: 'center',
                       gap: '6px',
                       fontSize: '12px',
-                      color: 'var(--yt-text-secondary)',
+                      color: 'var(--kv-label-secondary)',
                     }}
                   >
                     {p.isOnline ? (
                       <>
-                        <IoCloudDoneOutline size={14} color="#3ea6ff" />
+                        <IoCloudDoneOutline size={14} style={{ color: 'var(--kv-accent)' }} />
                         <span>Invidious Cloud</span>
                       </>
                     ) : (
                       <>
-                        <IoPhonePortraitOutline size={14} color="#a855f7" />
+                        <IoPhonePortraitOutline size={14} style={{ color: 'var(--kv-accent)' }} />
                         <span>Local Playlist</span>
                       </>
                     )}
@@ -353,9 +304,9 @@ export default function PlaylistsPage() {
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    marginTop: '16px',
+                    marginTop: '14px',
                     paddingTop: '12px',
-                    borderTop: '1px solid var(--yt-border, rgba(255,255,255,0.06))',
+                    borderTop: '1px solid var(--kv-separator)',
                   }}
                 >
                   <Link
@@ -366,7 +317,7 @@ export default function PlaylistsPage() {
                       gap: '6px',
                       fontSize: '13px',
                       fontWeight: 600,
-                      color: 'var(--md-sys-color-primary, #3ea6ff)',
+                      color: 'var(--kv-accent)',
                       textDecoration: 'none',
                     }}
                   >
@@ -378,12 +329,13 @@ export default function PlaylistsPage() {
                     type="button"
                     onClick={() => handleDelete(p)}
                     title="Delete playlist"
+                    aria-label="Delete playlist"
                     style={{
                       background: 'none',
                       border: 'none',
-                      color: 'var(--yt-text-secondary)',
+                      color: 'var(--kv-label-secondary)',
                       cursor: 'pointer',
-                      padding: '4px',
+                      padding: '6px',
                     }}
                   >
                     <IoTrashOutline size={18} />
@@ -407,8 +359,8 @@ export default function PlaylistsPage() {
             position: 'fixed',
             inset: 0,
             zIndex: 9999,
-            backgroundColor: 'rgba(0,0,0,0.7)',
-            backdropFilter: 'blur(4px)',
+            backgroundColor: 'rgba(0,0,0,0.65)',
+            backdropFilter: 'blur(6px)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -416,13 +368,11 @@ export default function PlaylistsPage() {
           }}
         >
           <div
+            className="lg-modal"
             style={{
               width: 'min(420px, 100%)',
-              backgroundColor: 'var(--yt-background, #16181d)',
-              borderRadius: '16px',
               padding: '24px',
-              border: '1px solid var(--yt-border, rgba(255,255,255,0.1))',
-              boxShadow: '0 20px 40px rgba(0,0,0,0.6)',
+              borderRadius: '24px',
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>

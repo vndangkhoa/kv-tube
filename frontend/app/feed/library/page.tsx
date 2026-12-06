@@ -71,223 +71,203 @@ export default function LibraryPage() {
   });
 
   return (
-    <div style={{ maxWidth: '1750px', margin: '0 auto', padding: '24px 24px 60px' }}>
-      {/* Profile & Account Header matching Android LibraryScreen */}
+    <div className="kv-page">
+      {/* Profile & Account Header matching Apple HIG Library */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           gap: '16px',
           paddingBottom: '20px',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
-          marginBottom: '20px',
+          borderBottom: '1px solid var(--kv-separator)',
+          marginBottom: '24px',
         }}
       >
         <div
           style={{
             width: '56px',
             height: '56px',
-            borderRadius: '50%',
-            backgroundColor: '#FF0000',
+            borderRadius: '18px',
+            backgroundColor: 'var(--kv-accent-crimson)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             color: '#FFFFFF',
             flexShrink: 0,
-            boxShadow: '0 2px 10px rgba(255, 0, 0, 0.3)',
+            boxShadow: '0 8px 20px rgba(215, 0, 21, 0.28)',
           }}
         >
-          <IoPerson size={30} />
+          <IoPerson size={28} />
         </div>
         <div>
-          <h1
-            style={{
-              fontSize: '18px',
-              fontWeight: 700,
-              margin: '0 0 2px',
-              color: 'var(--yt-text-primary, #F1F1F1)',
-            }}
-          >
+          <h1 className="kv-page-title" style={{ fontSize: '20px', marginBottom: '2px' }}>
             KV-Tube User
           </h1>
-          <div
-            style={{
-              fontSize: '12px',
-              color: 'var(--yt-text-secondary, #AAAAAA)',
-            }}
-          >
+          <div className="kv-page-subtitle">
             Connected to KV-Tube Server
           </div>
         </div>
       </div>
 
-      {/* 4 Primary Account Action Cards matching Android LibraryScreen */}
+      {/* 4 Primary Account Action Cards — responsive Apple HIG grouped grid */}
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-          gap: '10px',
-          marginBottom: '32px',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+          gap: '12px',
+          marginBottom: '36px',
         }}
       >
         <Link
           href="/feed/history"
+          className="kv-grouped-card"
           style={{
-            backgroundColor: 'var(--yt-hover, #272727)',
-            borderRadius: '12px',
             padding: '14px 16px',
             display: 'flex',
             alignItems: 'center',
             textDecoration: 'none',
             color: 'inherit',
-            transition: 'background-color 0.2s',
           }}
         >
           <div
             style={{
               width: '40px',
               height: '40px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--yt-active, rgba(128, 128, 128, 0.16))',
+              borderRadius: '12px',
+              backgroundColor: 'var(--kv-accent-container)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: 'var(--yt-text-primary, #F1F1F1)',
+              color: 'var(--kv-accent)',
               marginRight: '14px',
               flexShrink: 0,
             }}
           >
             <IoTimeOutline size={22} />
           </div>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--yt-text-primary, #F1F1F1)' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--kv-label-primary)' }}>
               History
             </div>
-            <div style={{ fontSize: '12px', color: 'var(--yt-text-secondary, #AAAAAA)' }}>
+            <div style={{ fontSize: '12px', color: 'var(--kv-label-secondary)' }}>
               {history.length === 0 ? 'Videos you watch will appear here' : `${history.length} watched video${history.length === 1 ? '' : 's'}`}
             </div>
           </div>
-          <IoChevronForward size={18} color="var(--yt-text-secondary, #AAAAAA)" />
+          <IoChevronForward size={18} style={{ color: 'var(--kv-label-tertiary)' }} />
         </Link>
 
         <Link
           href="/feed/subscriptions"
+          className="kv-grouped-card"
           style={{
-            backgroundColor: 'var(--yt-hover, #272727)',
-            borderRadius: '12px',
             padding: '14px 16px',
             display: 'flex',
             alignItems: 'center',
             textDecoration: 'none',
             color: 'inherit',
-            transition: 'background-color 0.2s',
           }}
         >
           <div
             style={{
               width: '40px',
               height: '40px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--yt-active, rgba(128, 128, 128, 0.16))',
+              borderRadius: '12px',
+              backgroundColor: 'var(--kv-accent-container)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: 'var(--yt-text-primary, #F1F1F1)',
+              color: 'var(--kv-accent)',
               marginRight: '14px',
               flexShrink: 0,
             }}
           >
             <IoNotificationsOutline size={22} />
           </div>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--yt-text-primary, #F1F1F1)' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--kv-label-primary)' }}>
               Subscriptions
             </div>
-            <div style={{ fontSize: '12px', color: 'var(--yt-text-secondary, #AAAAAA)' }}>
+            <div style={{ fontSize: '12px', color: 'var(--kv-label-secondary)' }}>
               Latest videos from your channels
             </div>
           </div>
-          <IoChevronForward size={18} color="var(--yt-text-secondary, #AAAAAA)" />
+          <IoChevronForward size={18} style={{ color: 'var(--kv-label-tertiary)' }} />
         </Link>
 
         <Link
           href="/downloads"
+          className="kv-grouped-card"
           style={{
-            backgroundColor: 'var(--yt-hover, #272727)',
-            borderRadius: '12px',
             padding: '14px 16px',
             display: 'flex',
             alignItems: 'center',
             textDecoration: 'none',
             color: 'inherit',
-            transition: 'background-color 0.2s',
           }}
         >
           <div
             style={{
               width: '40px',
               height: '40px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--yt-active, rgba(128, 128, 128, 0.16))',
+              borderRadius: '12px',
+              backgroundColor: 'var(--kv-accent-container)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: 'var(--yt-text-primary, #F1F1F1)',
+              color: 'var(--kv-accent)',
               marginRight: '14px',
               flexShrink: 0,
             }}
           >
             <IoDownloadOutline size={22} />
           </div>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--yt-text-primary, #F1F1F1)' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--kv-label-primary)' }}>
               Downloads
             </div>
-            <div style={{ fontSize: '12px', color: 'var(--yt-text-secondary, #AAAAAA)' }}>
+            <div style={{ fontSize: '12px', color: 'var(--kv-label-secondary)' }}>
               Watch downloaded videos offline
             </div>
           </div>
-          <IoChevronForward size={18} color="var(--yt-text-secondary, #AAAAAA)" />
+          <IoChevronForward size={18} style={{ color: 'var(--kv-label-tertiary)' }} />
         </Link>
 
         <Link
           href="/settings"
+          className="kv-grouped-card"
           style={{
-            backgroundColor: 'var(--yt-hover, #272727)',
-            borderRadius: '12px',
             padding: '14px 16px',
             display: 'flex',
             alignItems: 'center',
             textDecoration: 'none',
             color: 'inherit',
-            transition: 'background-color 0.2s',
           }}
         >
           <div
             style={{
               width: '40px',
               height: '40px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--yt-active, rgba(128, 128, 128, 0.16))',
+              borderRadius: '12px',
+              backgroundColor: 'var(--kv-accent-container)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: 'var(--yt-text-primary, #F1F1F1)',
+              color: 'var(--kv-accent)',
               marginRight: '14px',
               flexShrink: 0,
             }}
           >
             <IoSettingsOutline size={22} />
           </div>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--yt-text-primary, #F1F1F1)' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--kv-label-primary)' }}>
               Settings
             </div>
-            <div style={{ fontSize: '12px', color: 'var(--yt-text-secondary, #AAAAAA)' }}>
-              Server, Invidious token, region, theme & updates
+            <div style={{ fontSize: '12px', color: 'var(--kv-label-secondary)' }}>
+              Server, Invidious token, region, theme &amp; updates
             </div>
           </div>
-          <IoChevronForward size={18} color="var(--yt-text-secondary, #AAAAAA)" />
+          <IoChevronForward size={18} style={{ color: 'var(--kv-label-tertiary)' }} />
         </Link>
       </div>
 
@@ -301,10 +281,10 @@ export default function LibraryPage() {
               alignItems: 'center',
               gap: '8px',
               textDecoration: 'none',
-              color: 'var(--yt-text-primary)',
+              color: 'var(--kv-label-primary)',
             }}
           >
-            <IoTimeOutline size={22} color="var(--md-sys-color-primary, #3ea6ff)" />
+            <IoTimeOutline size={22} style={{ color: 'var(--kv-accent)' }} />
             <span style={{ fontSize: '18px', fontWeight: 700 }}>History</span>
             <IoChevronForwardOutline size={16} style={{ opacity: 0.6 }} />
           </Link>
@@ -313,7 +293,7 @@ export default function LibraryPage() {
             style={{
               fontSize: '13px',
               fontWeight: 600,
-              color: 'var(--md-sys-color-primary, #3ea6ff)',
+              color: 'var(--kv-accent)',
               textDecoration: 'none',
             }}
           >
@@ -322,15 +302,9 @@ export default function LibraryPage() {
         </div>
 
         {history.length === 0 ? (
-          <p style={{ color: 'var(--yt-text-secondary)', fontSize: '14px', margin: 0 }}>No watch history recorded yet.</p>
+          <p style={{ color: 'var(--kv-label-secondary)', fontSize: '14px', margin: 0 }}>No watch history recorded yet.</p>
         ) : (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-              gap: '16px',
-            }}
-          >
+          <div className="home-video-grid" style={{ padding: 0 }}>
             {history.slice(0, 4).map((h) => (
               <VideoCard key={h.videoId} video={mapVideo(h)} />
             ))}
@@ -348,10 +322,10 @@ export default function LibraryPage() {
               alignItems: 'center',
               gap: '8px',
               textDecoration: 'none',
-              color: 'var(--yt-text-primary)',
+              color: 'var(--kv-label-primary)',
             }}
           >
-            <IoBookmarkOutline size={22} color="#3ea6ff" />
+            <IoBookmarkOutline size={22} style={{ color: 'var(--kv-accent)' }} />
             <span style={{ fontSize: '18px', fontWeight: 700 }}>Watch Later</span>
             <IoChevronForwardOutline size={16} style={{ opacity: 0.6 }} />
           </Link>
@@ -360,7 +334,7 @@ export default function LibraryPage() {
             style={{
               fontSize: '13px',
               fontWeight: 600,
-              color: 'var(--md-sys-color-primary, #3ea6ff)',
+              color: 'var(--kv-accent)',
               textDecoration: 'none',
             }}
           >
@@ -369,15 +343,9 @@ export default function LibraryPage() {
         </div>
 
         {saved.length === 0 ? (
-          <p style={{ color: 'var(--yt-text-secondary)', fontSize: '14px', margin: 0 }}>No saved videos yet.</p>
+          <p style={{ color: 'var(--kv-label-secondary)', fontSize: '14px', margin: 0 }}>No saved videos yet.</p>
         ) : (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-              gap: '16px',
-            }}
-          >
+          <div className="home-video-grid" style={{ padding: 0 }}>
             {saved.slice(0, 4).map((s) => (
               <VideoCard key={s.videoId} video={mapVideo(s)} />
             ))}
@@ -395,10 +363,10 @@ export default function LibraryPage() {
               alignItems: 'center',
               gap: '8px',
               textDecoration: 'none',
-              color: 'var(--yt-text-primary)',
+              color: 'var(--kv-label-primary)',
             }}
           >
-            <IoThumbsUpOutline size={22} color="#ef4444" />
+            <IoThumbsUpOutline size={22} style={{ color: 'var(--kv-accent)' }} />
             <span style={{ fontSize: '18px', fontWeight: 700 }}>Liked Videos</span>
             <IoChevronForwardOutline size={16} style={{ opacity: 0.6 }} />
           </Link>
@@ -407,7 +375,7 @@ export default function LibraryPage() {
             style={{
               fontSize: '13px',
               fontWeight: 600,
-              color: 'var(--md-sys-color-primary, #3ea6ff)',
+              color: 'var(--kv-accent)',
               textDecoration: 'none',
             }}
           >
@@ -416,15 +384,9 @@ export default function LibraryPage() {
         </div>
 
         {liked.length === 0 ? (
-          <p style={{ color: 'var(--yt-text-secondary)', fontSize: '14px', margin: 0 }}>No liked videos yet.</p>
+          <p style={{ color: 'var(--kv-label-secondary)', fontSize: '14px', margin: 0 }}>No liked videos yet.</p>
         ) : (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-              gap: '16px',
-            }}
-          >
+          <div className="home-video-grid" style={{ padding: 0 }}>
             {liked.slice(0, 4).map((l) => (
               <VideoCard key={l.videoId} video={mapVideo(l)} />
             ))}
@@ -442,10 +404,10 @@ export default function LibraryPage() {
               alignItems: 'center',
               gap: '8px',
               textDecoration: 'none',
-              color: 'var(--yt-text-primary)',
+              color: 'var(--kv-label-primary)',
             }}
           >
-            <IoListOutline size={22} color="#a855f7" />
+            <IoListOutline size={22} style={{ color: 'var(--kv-accent)' }} />
             <span style={{ fontSize: '18px', fontWeight: 700 }}>Playlists</span>
             <IoChevronForwardOutline size={16} style={{ opacity: 0.6 }} />
           </Link>
@@ -454,7 +416,7 @@ export default function LibraryPage() {
             style={{
               fontSize: '13px',
               fontWeight: 600,
-              color: 'var(--md-sys-color-primary, #3ea6ff)',
+              color: 'var(--kv-accent)',
               textDecoration: 'none',
             }}
           >
@@ -463,25 +425,17 @@ export default function LibraryPage() {
         </div>
 
         {playlists.length === 0 ? (
-          <p style={{ color: 'var(--yt-text-secondary)', fontSize: '14px', margin: 0 }}>No playlists created yet.</p>
+          <p style={{ color: 'var(--kv-label-secondary)', fontSize: '14px', margin: 0 }}>No playlists created yet.</p>
         ) : (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-              gap: '16px',
-            }}
-          >
+          <div className="home-video-grid" style={{ padding: 0 }}>
             {playlists.slice(0, 4).map((p) => (
               <Link
                 key={p.id}
                 href={`/playlist?list=${p.id}`}
+                className="kv-grouped-card"
                 style={{
                   textDecoration: 'none',
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--yt-hover-bg, rgba(255,255,255,0.04))',
                   padding: '12px',
-                  border: '1px solid var(--yt-border, rgba(255,255,255,0.06))',
                   display: 'flex',
                   gap: '12px',
                   alignItems: 'center',
@@ -489,23 +443,23 @@ export default function LibraryPage() {
               >
                 <div
                   style={{
-                    width: '60px',
-                    height: '60px',
-                    borderRadius: '8px',
-                    backgroundColor: '#1f242c',
+                    width: '56px',
+                    height: '56px',
+                    borderRadius: '12px',
+                    backgroundColor: 'var(--kv-surface-elevated)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     flexShrink: 0,
                   }}
                 >
-                  <IoListOutline size={24} color="#a855f7" />
+                  <IoListOutline size={24} style={{ color: 'var(--kv-accent)' }} />
                 </div>
-                <div>
-                  <h3 style={{ fontSize: '14px', fontWeight: 600, margin: '0 0 4px', color: 'var(--yt-text-primary)' }}>
+                <div style={{ minWidth: 0 }}>
+                  <h3 style={{ fontSize: '14px', fontWeight: 600, margin: '0 0 4px', color: 'var(--kv-label-primary)' }}>
                     {p.title}
                   </h3>
-                  <span style={{ fontSize: '12px', color: 'var(--yt-text-secondary)' }}>
+                  <span style={{ fontSize: '12px', color: 'var(--kv-label-secondary)' }}>
                     {p.videos.length} videos
                   </span>
                 </div>
@@ -526,10 +480,10 @@ export default function LibraryPage() {
                 alignItems: 'center',
                 gap: '8px',
                 textDecoration: 'none',
-                color: 'var(--yt-text-primary)',
+                color: 'var(--kv-label-primary)',
               }}
             >
-              <IoDownloadOutline size={22} color="#38bdf8" />
+              <IoDownloadOutline size={22} style={{ color: 'var(--kv-accent)' }} />
               <span style={{ fontSize: '18px', fontWeight: 700 }}>Downloads</span>
               <IoChevronForwardOutline size={16} style={{ opacity: 0.6 }} />
             </Link>
@@ -538,7 +492,7 @@ export default function LibraryPage() {
               style={{
                 fontSize: '13px',
                 fontWeight: 600,
-                color: 'var(--md-sys-color-primary, #3ea6ff)',
+                color: 'var(--kv-accent)',
                 textDecoration: 'none',
               }}
             >
@@ -546,13 +500,7 @@ export default function LibraryPage() {
             </Link>
           </div>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-              gap: '16px',
-            }}
-          >
+          <div className="home-video-grid" style={{ padding: 0 }}>
             {downloads.slice(0, 4).map((d) => (
               <VideoCard
                 key={d.id}

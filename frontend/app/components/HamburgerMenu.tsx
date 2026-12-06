@@ -9,13 +9,15 @@ import {
   IoFlame,
   IoFlashOutline,
   IoFlash,
-  IoPlayOutline,
-  IoPlay,
+  IoPlayCircleOutline,
+  IoPlayCircle,
   IoTimeOutline,
   IoBookmarkOutline,
-  IoBookmark,
+  IoListOutline,
+  IoDownloadOutline,
   IoSettingsOutline,
   IoCloseOutline,
+  IoLibraryOutline,
 } from 'react-icons/io5';
 import { useSidebar } from '../context/SidebarContext';
 import { useEffect } from 'react';
@@ -25,71 +27,77 @@ export default function HamburgerMenu() {
   const pathname = usePathname();
   const { isMobileMenuOpen, closeMobileMenu } = useSidebar();
 
-  const navItems = [
+  const primaryItems = [
     {
-      icon: (active: boolean) => (active ? <IoHome size={22} /> : <IoHomeOutline size={22} />),
+      icon: (active: boolean) => (active ? <IoHome size={20} /> : <IoHomeOutline size={20} />),
       label: 'Home',
       path: '/',
     },
     {
-      icon: (active: boolean) => (active ? <IoFlame size={22} /> : <IoFlameOutline size={22} />),
-      label: 'Trending',
-      path: '/feed/trending',
-    },
-    {
-      icon: (active: boolean) => (active ? <IoFlash size={22} /> : <IoFlashOutline size={22} />),
+      icon: (active: boolean) => (active ? <IoFlash size={20} /> : <IoFlashOutline size={20} />),
       label: 'Shorts',
       path: '/shorts',
     },
     {
-      icon: (active: boolean) => (active ? <IoPlay size={22} /> : <IoPlayOutline size={22} />),
+      icon: (active: boolean) =>
+        active ? <IoPlayCircle size={20} /> : <IoPlayCircleOutline size={20} />,
       label: 'Subscriptions',
       path: '/feed/subscriptions',
     },
     {
-      icon: (active: boolean) => <IoTimeOutline size={22} />,
-      label: 'Watch History',
-      path: '/feed/history',
-    },
-    {
-      icon: (active: boolean) => <IoSettingsOutline size={22} />,
-      label: 'Settings',
-      path: '/settings',
+      icon: (active: boolean) => (active ? <IoFlame size={20} /> : <IoFlameOutline size={20} />),
+      label: 'Trending',
+      path: '/feed/trending',
     },
   ];
 
-  // Close menu on route change
+  const libraryItems = [
+    { icon: () => <IoLibraryOutline size={20} />, label: 'Library', path: '/feed/library' },
+    { icon: () => <IoTimeOutline size={20} />, label: 'History', path: '/feed/history' },
+    { icon: () => <IoListOutline size={20} />, label: 'Playlists', path: '/playlists' },
+    { icon: () => <IoBookmarkOutline size={20} />, label: 'Watch Later', path: '/feed/watch-later' },
+    { icon: () => <IoDownloadOutline size={20} />, label: 'Downloads', path: '/downloads' },
+    { icon: () => <IoSettingsOutline size={20} />, label: 'Settings', path: '/settings' },
+  ];
+
   useEffect(() => {
     closeMobileMenu();
   }, [pathname, closeMobileMenu]);
 
   return (
     <>
-      {/* Backdrop */}
       <div
         className={`drawer-backdrop ${isMobileMenuOpen ? 'open' : ''}`}
         onClick={closeMobileMenu}
+        aria-hidden={!isMobileMenuOpen}
       />
 
-      {/* Menu Drawer */}
-      <div
+      <aside
         className={`hamburger-drawer lg-floating ${isMobileMenuOpen ? 'open' : ''}`}
+        aria-label="Navigation menu"
+        aria-hidden={!isMobileMenuOpen}
       >
-        <div className="drawer-header" style={{ gap: '12px' }}>
-          <button className="yt-icon-btn" onClick={closeMobileMenu} title="Close Menu">
-            <IoCloseOutline size={24} />
+        <div className="drawer-header">
+          <button
+            type="button"
+            className="yt-icon-btn"
+            onClick={closeMobileMenu}
+            title="Close Menu"
+            aria-label="Close menu"
+          >
+            <IoCloseOutline size={22} />
           </button>
           <Link
             href="/"
             style={{ display: 'flex', alignItems: 'center' }}
             onClick={closeMobileMenu}
           >
-            <Logo size={24} showText />
+            <Logo size={22} showText />
           </Link>
         </div>
 
-        <div className="drawer-content" style={{ padding: '12px 8px' }}>
-          {navItems.map((item) => {
+        <div className="drawer-content">
+          {primaryItems.map((item) => {
             const isActive = pathname === item.path;
             return (
               <Link
@@ -97,21 +105,25 @@ export default function HamburgerMenu() {
                 href={item.path}
                 className={`drawer-nav-item ${isActive ? 'active' : ''}`}
                 onClick={closeMobileMenu}
-                style={{
-                  borderRadius: '24px',
-                  marginBottom: '4px',
-                  backgroundColor: isActive
-                    ? 'var(--md-sys-color-primary-container, var(--yt-hover))'
-                    : 'transparent',
-                  color: isActive
-                    ? 'var(--md-sys-color-on-primary-container, var(--md-sys-color-primary, var(--yt-blue)))'
-                    : 'var(--yt-text-primary)',
-                  fontWeight: isActive ? 600 : 500,
-                }}
               >
-                <div className="drawer-nav-icon" style={{ color: 'inherit' }}>
-                  {item.icon(isActive)}
-                </div>
+                <div className="drawer-nav-icon">{item.icon(isActive)}</div>
+                <span className="drawer-nav-label">{item.label}</span>
+              </Link>
+            );
+          })}
+
+          <div className="drawer-divider" />
+
+          {libraryItems.map((item) => {
+            const isActive = pathname === item.path;
+            return (
+              <Link
+                key={item.label}
+                href={item.path}
+                className={`drawer-nav-item ${isActive ? 'active' : ''}`}
+                onClick={closeMobileMenu}
+              >
+                <div className="drawer-nav-icon">{item.icon()}</div>
                 <span className="drawer-nav-label">{item.label}</span>
               </Link>
             );
@@ -121,19 +133,19 @@ export default function HamburgerMenu() {
 
           <div
             style={{
-              padding: '16px 20px',
+              padding: '10px 14px',
               fontSize: '12px',
-              color: 'var(--yt-text-secondary)',
-              lineHeight: 1.6,
+              color: 'var(--kv-text-tertiary)',
+              lineHeight: 1.5,
             }}
           >
-            <p style={{ margin: 0, fontWeight: 600, color: 'var(--yt-text-primary)' }}>
-              KV-Tube • Materialious
+            <p style={{ margin: 0, fontWeight: 600, color: 'var(--kv-text-primary)' }}>
+              KV-Tube
             </p>
-            <p style={{ margin: '4px 0 0' }}>Material 3 & Invidious Powered Client</p>
+            <p style={{ margin: '2px 0 0' }}>Ad-free · SponsorBlock · Self-hosted</p>
           </div>
         </div>
-      </div>
+      </aside>
     </>
   );
 }

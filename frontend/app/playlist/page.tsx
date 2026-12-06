@@ -116,27 +116,16 @@ function PlaylistContent() {
   const firstVideoId = videos[0]?.id;
 
   return (
-    <div style={{ maxWidth: '1750px', margin: '0 auto', padding: '16px 24px 60px' }}>
+    <div className="kv-page">
       {/* Header Info */}
-      <div
-        style={{
-          display: 'flex',
-          gap: '24px',
-          flexWrap: 'wrap',
-          marginBottom: '32px',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}
-      >
+      <div className="kv-page-header" style={{ paddingBottom: '20px', borderBottom: '1px solid var(--kv-separator)' }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-            <IoListOutline size={22} color="var(--md-sys-color-primary, var(--yt-blue))" />
-            <span style={{ fontSize: '13px', color: 'var(--yt-text-secondary)', fontWeight: 600 }}>Playlist</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+            <IoListOutline size={20} style={{ color: 'var(--kv-accent)' }} />
+            <span style={{ fontSize: '13px', color: 'var(--kv-label-secondary)', fontWeight: 600 }}>Playlist</span>
           </div>
-          <h1 style={{ fontSize: '26px', fontWeight: 700, color: 'var(--yt-text-primary)', margin: '0 0 6px' }}>
-            {playlist.title}
-          </h1>
-          <p style={{ fontSize: '14px', color: 'var(--yt-text-secondary)', margin: 0 }}>
+          <h1 className="kv-page-title">{playlist.title}</h1>
+          <p className="kv-page-subtitle">
             {playlist.author} · {playlist.videoCount} videos
           </p>
         </div>
@@ -145,18 +134,7 @@ function PlaylistContent() {
           <Link
             href={`/watch?v=${firstVideoId}&list=${playlist.playlistId}`}
             prefetch={false}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '12px 24px',
-              borderRadius: '24px',
-              backgroundColor: 'var(--md-sys-color-primary, var(--yt-blue))',
-              color: '#ffffff',
-              textDecoration: 'none',
-              fontWeight: 600,
-              fontSize: '14px',
-            }}
+            className="kv-pill-primary"
           >
             <IoPlayOutline size={20} />
             <span>Play All</span>
@@ -165,13 +143,7 @@ function PlaylistContent() {
       </div>
 
       {/* Videos Grid */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-          gap: '20px',
-        }}
-      >
+      <div className="home-video-grid" style={{ padding: 0 }}>
         {videos.map((v) => (
           <VideoCard key={v.id} video={v} />
         ))}

@@ -345,42 +345,20 @@ export default function SubscriptionsPage() {
   });
 
   return (
-    <div style={{ maxWidth: '1750px', margin: '0 auto', padding: '16px 24px 60px' }}>
+    <div className="kv-page">
       {/* Header with Title and Import / Export Actions */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-          marginBottom: '20px',
-        }}
-      >
+      <div className="kv-page-header">
         <div>
-          <h1 style={{ fontSize: '24px', fontWeight: 700, color: 'var(--yt-text-primary)', margin: '0 0 4px' }}>
-            Subscriptions Feed
-          </h1>
-          <p style={{ fontSize: '13px', color: 'var(--yt-text-secondary)', margin: 0 }}>
+          <h1 className="kv-page-title">Subscriptions Feed</h1>
+          <p className="kv-page-subtitle">
             {subscriptions.length} channels subscribed · Powered by Invidious
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
           <label
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 16px',
-              borderRadius: '20px',
-              backgroundColor: 'var(--md-sys-color-primary, var(--yt-blue))',
-              color: '#ffffff',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: importing ? 'wait' : 'pointer',
-            }}
+            className="kv-pill-primary"
+            style={{ cursor: importing ? 'wait' : 'pointer' }}
           >
             <IoCloudUploadOutline size={18} />
             <span>{importing ? 'Importing...' : 'Import'}</span>
@@ -397,19 +375,7 @@ export default function SubscriptionsPage() {
             <button
               type="button"
               onClick={handleExport}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 16px',
-                borderRadius: '20px',
-                backgroundColor: 'var(--yt-surface)',
-                border: '1px solid var(--yt-border)',
-                color: 'var(--yt-text-primary)',
-                fontSize: '13px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
+              className="kv-pill-btn"
             >
               <IoCloudDownloadOutline size={18} />
               <span>Export</span>
@@ -515,25 +481,19 @@ export default function SubscriptionsPage() {
 
       {/* Video Feed */}
       {loading ? (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-            gap: '20px',
-          }}
-        >
+        <div className="home-video-grid" style={{ padding: 0 }}>
           {Array.from({ length: 12 }).map((_, i) => (
             <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <div
                 style={{
                   width: '100%',
                   aspectRatio: '16/9',
-                  borderRadius: '16px',
-                  backgroundColor: 'var(--yt-hover)',
+                  borderRadius: '14px',
+                  backgroundColor: 'var(--kv-surface)',
                   animation: 'skeletonPulse 1.5s ease-in-out infinite',
                 }}
               />
-              <div style={{ height: '14px', borderRadius: '6px', backgroundColor: 'var(--yt-hover)', width: '80%' }} />
+              <div style={{ height: '14px', borderRadius: '6px', backgroundColor: 'var(--kv-surface)', width: '80%' }} />
             </div>
           ))}
         </div>
@@ -683,18 +643,12 @@ export default function SubscriptionsPage() {
           </div>
         </div>
       ) : filteredVideos.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--yt-text-secondary)' }}>
-          <p>No videos found for the selected channel/query.</p>
+        <div className="kv-empty-state">
+          <p style={{ margin: 0 }}>No videos found for the selected channel/query.</p>
         </div>
       ) : (
         <>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-              gap: '20px',
-            }}
-          >
+          <div className="home-video-grid" style={{ padding: 0 }}>
             {filteredVideos.map((v) => (
               <VideoCard key={v.id} video={v} />
             ))}

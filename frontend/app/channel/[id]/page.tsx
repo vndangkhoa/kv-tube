@@ -210,23 +210,27 @@ export default function ChannelPage({ params }: { params: Promise<{ id: string }
     : '';
 
   return (
-    <div style={{ maxWidth: '1750px', margin: '0 auto', paddingBottom: '60px' }}>
+    <div style={{ maxWidth: '1760px', margin: '0 auto', paddingBottom: '72px' }}>
       {/* Banner */}
       {bannerUrl && (
-        <div
-          style={{
-            width: '100%',
-            height: 'clamp(120px, 18vw, 240px)',
-            backgroundImage: `url(${bannerUrl})`,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
-            backgroundColor: 'var(--yt-surface)',
-          }}
-        />
+        <div className="channel-banner" style={{ position: 'relative' }}>
+          <div
+            style={{
+              width: '100%',
+              height: 'clamp(120px, 17vw, 220px)',
+              backgroundImage: `linear-gradient(to top, rgba(11,11,13,0.45), transparent 60%), url(${bannerUrl})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+              backgroundColor: 'var(--kv-surface)',
+              borderRadius: 'var(--kv-radius-card)',
+              border: '1px solid var(--kv-border)',
+            }}
+          />
+        </div>
       )}
 
       {/* Channel Header Info */}
-      <div style={{ padding: '24px 24px 16px' }}>
+      <div className="channel-header" style={{ maxWidth: '1440px', margin: '20px auto 0', padding: '0 24px' }}>
         <div
           style={{
             display: 'flex',
@@ -234,25 +238,22 @@ export default function ChannelPage({ params }: { params: Promise<{ id: string }
             justifyContent: 'space-between',
             flexWrap: 'wrap',
             gap: '20px',
+            width: '100%',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '18px', minWidth: 0 }}>
             <div
+              className="channel-avatar"
               style={{
-                width: '80px',
-                height: '80px',
-                borderRadius: '50%',
-                backgroundColor: 'var(--yt-hover)',
-                color: 'var(--yt-text-primary)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
+                width: '84px',
+                height: '84px',
+                backgroundColor: 'var(--kv-surface-elevated)',
+                color: 'var(--kv-text-primary)',
                 fontWeight: 700,
-                fontSize: '28px',
-                overflow: 'hidden',
-                boxShadow: '0 4px 16px rgba(0,0,0,0.3)',
+                fontSize: '30px',
                 position: 'relative',
                 flexShrink: 0,
+                border: '2px solid var(--kv-border-strong)',
               }}
             >
               <span>{channel.author[0]?.toUpperCase() || 'C'}</span>
@@ -282,11 +283,11 @@ export default function ChannelPage({ params }: { params: Promise<{ id: string }
               )}
             </div>
 
-            <div>
-              <h1 style={{ fontSize: '26px', fontWeight: 700, color: 'var(--yt-text-primary)', margin: '0 0 6px' }}>
+            <div style={{ minWidth: 0 }}>
+              <h1 className="channel-name" style={{ fontSize: 'clamp(22px, 2.5vw, 30px)', margin: '0 0 6px' }}>
                 {channel.author}
               </h1>
-              <div style={{ fontSize: '13px', color: 'var(--yt-text-secondary)', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <div className="channel-stats" style={{ marginBottom: 0 }}>
                 <span>{formatSubscribers(channel.subCount)}</span>
                 {channel.totalViews > 0 && (
                   <>
@@ -298,28 +299,14 @@ export default function ChannelPage({ params }: { params: Promise<{ id: string }
             </div>
           </div>
 
-          {/* Subscribe Button */}
           <button
             type="button"
             onClick={handleSubscribeToggle}
-            style={{
-              padding: '10px 24px',
-              borderRadius: '24px',
-              border: subscribed ? '1px solid var(--yt-border)' : 'none',
-              backgroundColor: subscribed ? 'var(--yt-surface)' : 'var(--md-sys-color-primary, var(--yt-text-primary))',
-              color: subscribed ? 'var(--yt-text-primary)' : 'var(--md-sys-color-on-primary, var(--yt-background))',
-              fontSize: '14px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              transition: 'all 0.2s',
-            }}
+            className={subscribed ? 'kv-pill-btn' : 'kv-pill-primary'}
           >
             {subscribed ? (
               <>
-                <IoCheckmark size={18} />
+                <IoCheckmark size={17} />
                 <span>Subscribed</span>
               </>
             ) : (
@@ -331,14 +318,13 @@ export default function ChannelPage({ params }: { params: Promise<{ id: string }
           </button>
         </div>
 
-        {/* Description snippet */}
         {channel.description && (
           <p
             style={{
-              fontSize: '13px',
-              color: 'var(--yt-text-secondary)',
-              marginTop: '16px',
-              maxWidth: '900px',
+              fontSize: '14px',
+              color: 'var(--kv-text-secondary)',
+              marginTop: '14px',
+              maxWidth: '820px',
               lineHeight: '1.5',
               whiteSpace: 'pre-line',
             }}
@@ -349,227 +335,117 @@ export default function ChannelPage({ params }: { params: Promise<{ id: string }
         )}
       </div>
 
-      {/* Tabs Navigation Rail (Videos, Shorts, Live, Playlists, Community, Search) */}
-      <div
-        style={{
-          borderBottom: '1px solid var(--yt-border)',
-          padding: '0 24px',
-          display: 'flex',
-          gap: '8px',
-          overflowX: 'auto',
-          scrollbarWidth: 'none',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}
-      >
-        <div style={{ display: 'flex', gap: '4px' }}>
-          <button
-            type="button"
-            onClick={() => setActiveTab('videos')}
-            style={{
-              padding: '12px 18px',
-              background: 'none',
-              border: 'none',
-              borderBottom: activeTab === 'videos' ? '3px solid var(--md-sys-color-primary, var(--yt-blue))' : '3px solid transparent',
-              color: activeTab === 'videos' ? 'var(--yt-text-primary)' : 'var(--yt-text-secondary)',
-              fontWeight: 600,
-              fontSize: '14px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
-          >
-            <IoVideocamOutline size={18} /> Videos
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('shorts')}
-            style={{
-              padding: '12px 18px',
-              background: 'none',
-              border: 'none',
-              borderBottom: activeTab === 'shorts' ? '3px solid var(--md-sys-color-primary, var(--yt-blue))' : '3px solid transparent',
-              color: activeTab === 'shorts' ? 'var(--yt-text-primary)' : 'var(--yt-text-secondary)',
-              fontWeight: 600,
-              fontSize: '14px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
-          >
-            <IoFlashOutline size={18} /> Shorts
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('streams')}
-            style={{
-              padding: '12px 18px',
-              background: 'none',
-              border: 'none',
-              borderBottom: activeTab === 'streams' ? '3px solid var(--md-sys-color-primary, var(--yt-blue))' : '3px solid transparent',
-              color: activeTab === 'streams' ? 'var(--yt-text-primary)' : 'var(--yt-text-secondary)',
-              fontWeight: 600,
-              fontSize: '14px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
-          >
-            <IoRadioOutline size={18} /> Live
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('playlists')}
-            style={{
-              padding: '12px 18px',
-              background: 'none',
-              border: 'none',
-              borderBottom: activeTab === 'playlists' ? '3px solid var(--md-sys-color-primary, var(--yt-blue))' : '3px solid transparent',
-              color: activeTab === 'playlists' ? 'var(--yt-text-primary)' : 'var(--yt-text-secondary)',
-              fontWeight: 600,
-              fontSize: '14px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
-          >
-            <IoListOutline size={18} /> Playlists
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('community')}
-            style={{
-              padding: '12px 18px',
-              background: 'none',
-              border: 'none',
-              borderBottom: activeTab === 'community' ? '3px solid var(--md-sys-color-primary, var(--yt-blue))' : '3px solid transparent',
-              color: activeTab === 'community' ? 'var(--yt-text-primary)' : 'var(--yt-text-secondary)',
-              fontWeight: 600,
-              fontSize: '14px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
-          >
-            <IoChatbubblesOutline size={18} /> Community
-          </button>
-        </div>
-
-        {/* Channel Search Form */}
-        <form onSubmit={handleSearchSubmit} style={{ display: 'flex', alignItems: 'center' }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              backgroundColor: 'var(--yt-surface)',
-              border: '1px solid var(--yt-border)',
-              borderRadius: '20px',
-              padding: '4px 12px',
-            }}
-          >
-            <IoSearchOutline size={14} color="var(--yt-text-secondary)" />
-            <input
-              type="text"
-              placeholder={`Search ${channel.author}...`}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--yt-text-primary)',
-                fontSize: '12px',
-                outline: 'none',
-                width: '140px',
-              }}
-            />
+      {/* Tabs Navigation Rail */}
+      <div className="channel-tabs">
+        <div
+          className="channel-tabs-inner"
+          style={{ alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}
+        >
+          <div style={{ display: 'flex', gap: '4px' }}>
+            {(
+              [
+                { id: 'videos', label: 'Videos', icon: <IoVideocamOutline size={17} /> },
+                { id: 'shorts', label: 'Shorts', icon: <IoFlashOutline size={17} /> },
+                { id: 'streams', label: 'Live', icon: <IoRadioOutline size={17} /> },
+                { id: 'playlists', label: 'Playlists', icon: <IoListOutline size={17} /> },
+                { id: 'community', label: 'Community', icon: <IoChatbubblesOutline size={17} /> },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`channel-tab ${activeTab === tab.id ? 'active' : ''}`}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+              </button>
+            ))}
           </div>
-        </form>
+
+          <form onSubmit={handleSearchSubmit} style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                backgroundColor: 'var(--kv-surface)',
+                border: '1px solid var(--kv-border)',
+                borderRadius: '9999px',
+                padding: '6px 12px',
+              }}
+            >
+              <IoSearchOutline size={14} color="var(--kv-text-secondary)" />
+              <input
+                type="text"
+                aria-label={`Search ${channel.author}`}
+                placeholder={`Search ${channel.author}...`}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--kv-text-primary)',
+                  fontSize: '13px',
+                  outline: 'none',
+                  width: '136px',
+                }}
+              />
+            </div>
+          </form>
+        </div>
       </div>
 
       {/* Tab Content Display */}
-      <div style={{ padding: '24px' }}>
+      <div style={{ maxWidth: '1440px', margin: '0 auto', padding: '20px 24px 0' }}>
         {tabLoading ? (
           <div style={{ padding: '40px 0', display: 'flex', justifyContent: 'center' }}>
             <LoadingSpinner text={`Fetching ${activeTab}...`} />
           </div>
         ) : activeTab === 'videos' || activeTab === 'shorts' || activeTab === 'streams' || activeTab === 'search' ? (
           tabItems.length === 0 ? (
-            <p style={{ color: 'var(--yt-text-secondary)', textAlign: 'center', padding: '40px 0' }}>
-              No {activeTab} available for this creator.
-            </p>
+            <div className="kv-empty-state">
+              <p>No {activeTab} available for this creator.</p>
+            </div>
           ) : (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-                gap: '20px',
-              }}
-            >
+            <div className="channel-video-grid" style={{ padding: 0, maxWidth: 'none' }}>
               {tabItems.map((v) => {
                 const mapped = mapInvidiousVideo(v, channel.author);
-                return <VideoCard key={mapped.id} video={mapped} />;
+                return <VideoCard key={mapped.id} video={mapped} hideChannelAvatar={true} />;
               })}
             </div>
           )
         ) : activeTab === 'playlists' ? (
           tabItems.length === 0 ? (
-            <p style={{ color: 'var(--yt-text-secondary)', textAlign: 'center', padding: '40px 0' }}>
-              No playlists found.
-            </p>
+            <div className="kv-empty-state">
+              <p>No playlists found.</p>
+            </div>
           ) : (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-                gap: '20px',
-              }}
-            >
+            <div className="channel-video-grid" style={{ padding: 0, maxWidth: 'none' }}>
               {tabItems.map((pl) => (
                 <Link
                   key={pl.playlistId}
                   href={`/playlist?list=${pl.playlistId}`}
-                  style={{
-                    textDecoration: 'none',
-                    backgroundColor: 'var(--yt-surface)',
-                    border: '1px solid var(--yt-border)',
-                    borderRadius: '16px',
-                    overflow: 'hidden',
-                    display: 'flex',
-                    flexDirection: 'column',
-                  }}
+                  className="kv-grouped-card"
+                  style={{ display: 'flex', flexDirection: 'column', textDecoration: 'none' }}
                 >
-                  <div style={{ aspectRatio: '16/9', position: 'relative', backgroundColor: 'var(--yt-hover)' }}>
+                  <div style={{ aspectRatio: '16/9', position: 'relative', backgroundColor: 'var(--kv-surface-elevated)' }}>
                     {pl.playlistThumbnail && (
                       <img src={pl.playlistThumbnail} alt={pl.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     )}
-                    <div
-                      style={{
-                        position: 'absolute',
-                        right: 8,
-                        bottom: 8,
-                        backgroundColor: 'rgba(0,0,0,0.8)',
-                        color: '#fff',
-                        padding: '4px 8px',
-                        borderRadius: '6px',
-                        fontSize: '11px',
-                        fontWeight: 600,
-                      }}
-                    >
+                    <div className="yt-card-duration-badge">
                       {pl.videoCount || 0} videos
                     </div>
                   </div>
-                  <div style={{ padding: '12px' }}>
-                    <h3 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--yt-text-primary)', margin: '0 0 4px' }}>
+                  <div style={{ padding: '12px 14px' }}>
+                    <h3 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--kv-text-primary)', margin: 0 }}>
                       {pl.title}
                     </h3>
                   </div>
@@ -579,29 +455,21 @@ export default function ChannelPage({ params }: { params: Promise<{ id: string }
           )
         ) : activeTab === 'community' ? (
           tabItems.length === 0 ? (
-            <p style={{ color: 'var(--yt-text-secondary)', textAlign: 'center', padding: '40px 0' }}>
-              No community posts available.
-            </p>
+            <div className="kv-empty-state">
+              <p>No community posts available.</p>
+            </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '800px', margin: '0 auto' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '780px', margin: '0 auto' }}>
               {tabItems.map((post) => (
-                <div
-                  key={post.commentId || post.id}
-                  style={{
-                    backgroundColor: 'var(--yt-surface)',
-                    border: '1px solid var(--yt-border)',
-                    borderRadius: '16px',
-                    padding: '20px',
-                  }}
-                >
+                <div key={post.commentId || post.id} className="kv-grouped-card" style={{ padding: '18px 20px' }}>
                   <div style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '12px' }}>
                     <div
                       style={{
                         width: '36px',
                         height: '36px',
                         borderRadius: '50%',
-                        backgroundColor: 'var(--md-sys-color-primary, var(--yt-hover))',
-                        color: '#fff',
+                        backgroundColor: 'var(--kv-surface-elevated)',
+                        color: 'var(--kv-text-primary)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -612,12 +480,14 @@ export default function ChannelPage({ params }: { params: Promise<{ id: string }
                       {avatarUrl ? <img src={avatarUrl} alt={channel.author} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : 'C'}
                     </div>
                     <div>
-                      <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--yt-text-primary)' }}>{channel.author}</div>
-                      <div style={{ fontSize: '11px', color: 'var(--yt-text-secondary)' }}>{formatRelativeTime(post.publishedText, post.published) || post.publishedText || ''}</div>
+                      <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--kv-text-primary)' }}>{channel.author}</div>
+                      <div style={{ fontSize: '12px', color: 'var(--kv-text-secondary)' }}>
+                        {formatRelativeTime(post.publishedText, post.published) || post.publishedText || ''}
+                      </div>
                     </div>
                   </div>
                   <div
-                    style={{ fontSize: '14px', color: 'var(--yt-text-primary)', lineHeight: '1.6' }}
+                    style={{ fontSize: '14px', color: 'var(--kv-text-primary)', lineHeight: '1.6' }}
                     dangerouslySetInnerHTML={{ __html: post.contentHtml || post.content }}
                   />
                 </div>

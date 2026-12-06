@@ -336,6 +336,7 @@ function VideoCard({
             className="yt-card-menu-btn"
             onClick={() => setShowMenu(!showMenu)}
             title="Action menu"
+            aria-label="Video action menu"
           >
             <IoEllipsisVertical size={18} />
           </button>

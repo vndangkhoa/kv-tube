@@ -323,16 +323,16 @@ export default function TrendingPage() {
   }, [page, regionCode, activeTab, loadingMore]);
 
   return (
-    <div className="trending-page-container" style={{ maxWidth: '1750px', margin: '0 auto', padding: '16px 24px 60px' }}>
-      {/* Material 3 Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '20px' }}>
+    <div className="kv-page trending-page-container">
+      {/* Apple HIG Header */}
+      <div className="kv-page-header" style={{ marginBottom: '16px', justifyContent: 'flex-start', gap: '14px' }}>
         <div
           style={{
             width: '46px',
             height: '46px',
-            borderRadius: '50%',
-            backgroundColor: 'var(--md-sys-color-primary-container, var(--yt-hover))',
-            color: 'var(--md-sys-color-primary, var(--yt-brand-red))',
+            borderRadius: '14px',
+            backgroundColor: 'var(--kv-accent-container)',
+            color: 'var(--kv-accent)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -342,91 +342,43 @@ export default function TrendingPage() {
           {currentTab.icon}
         </div>
         <div>
-          <h1
-            style={{
-              fontSize: '24px',
-              fontWeight: 700,
-              margin: '0 0 2px',
-              color: 'var(--yt-text-primary)',
-            }}
-          >
-            Trending · {currentTab.label}
-          </h1>
-          <p style={{ fontSize: '13px', color: 'var(--yt-text-secondary)', margin: 0 }}>
-            {currentTab.description}
-          </p>
+          <h1 className="kv-page-title">Trending · {currentTab.label}</h1>
+          <p className="kv-page-subtitle">{currentTab.description}</p>
         </div>
       </div>
 
-      {/* Material 3 Scrollable Filter Chips Row */}
-      <div
-        className="trending-chips-row"
-        style={{
-          position: 'sticky',
-          top: 'var(--yt-header-height)',
-          zIndex: 300,
-          backgroundColor: 'var(--yt-background)',
-          display: 'flex',
-          gap: '8px',
-          overflowX: 'auto',
-          padding: '12px 0 16px',
-          marginBottom: '16px',
-          scrollbarWidth: 'none',
-          msOverflowStyle: 'none',
-          WebkitOverflowScrolling: 'touch',
-        }}
-      >
-        {TRENDING_TABS.map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '8px 18px',
-                borderRadius: '24px',
-                border: isActive ? 'none' : '1px solid var(--yt-border)',
-                backgroundColor: isActive
-                  ? 'var(--md-sys-color-primary, var(--yt-text-primary))'
-                  : 'var(--yt-surface)',
-                color: isActive
-                  ? 'var(--md-sys-color-on-primary, var(--yt-background))'
-                  : 'var(--yt-text-primary)',
-                fontSize: '13px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-              }}
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
+      {/* Apple HIG Scrollable Filter Chips Row */}
+      <div className="yt-chips-container" style={{ marginBottom: '20px', top: 'calc(var(--yt-header-height) + var(--kv-safe-top))' }}>
+        <div className="yt-chips-scrollable">
+          {TRENDING_TABS.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`yt-topic-chip ${isActive ? 'active' : ''}`}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Content Grid */}
       {loading ? (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-            gap: '20px',
-          }}
-        >
+        <div className="home-video-grid" style={{ padding: 0 }}>
           {Array.from({ length: 12 }).map((_, i) => (
             <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <div
                 style={{
                   width: '100%',
                   aspectRatio: '16/9',
-                  borderRadius: '16px',
-                  backgroundColor: 'var(--yt-hover)',
+                  borderRadius: '14px',
+                  backgroundColor: 'var(--kv-surface)',
                   animation: 'skeletonPulse 1.5s ease-in-out infinite',
                 }}
               />
@@ -434,7 +386,7 @@ export default function TrendingPage() {
                 style={{
                   height: '14px',
                   borderRadius: '6px',
-                  backgroundColor: 'var(--yt-hover)',
+                  backgroundColor: 'var(--kv-surface)',
                   width: '80%',
                 }}
               />
@@ -442,37 +394,23 @@ export default function TrendingPage() {
           ))}
         </div>
       ) : error ? (
-        <div style={{ textAlign: 'center', padding: '48px 0', color: 'var(--yt-text-secondary)' }}>
-          <p>{error}</p>
+        <div className="kv-empty-state">
+          <p style={{ margin: 0 }}>{error}</p>
           <button
+            type="button"
             onClick={() => setActiveTab(activeTab)}
-            style={{
-              padding: '8px 20px',
-              borderRadius: '20px',
-              backgroundColor: 'var(--md-sys-color-primary, var(--yt-blue))',
-              color: '#ffffff',
-              border: 'none',
-              cursor: 'pointer',
-              fontWeight: 600,
-            }}
+            className="kv-pill-primary"
           >
             Retry
           </button>
         </div>
       ) : videos.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '48px 0', color: 'var(--yt-text-secondary)' }}>
-          <p>No trending videos found in this category.</p>
+        <div className="kv-empty-state">
+          <p style={{ margin: 0 }}>No trending videos found in this category.</p>
         </div>
       ) : (
         <>
-          <div
-            className="trending-video-grid"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-              gap: '16px',
-            }}
-          >
+          <div className="home-video-grid" style={{ padding: 0 }}>
             {videos.map((v) => (
               <VideoCard key={v.id} video={v} />
             ))}
@@ -487,24 +425,6 @@ export default function TrendingPage() {
           />
         </>
       )}
-
-      <style jsx global>{`
-        @media (max-width: 600px) {
-          .trending-page-container {
-            padding: 12px 12px 60px !important;
-          }
-          .trending-chips-row {
-            margin-left: -12px !important;
-            margin-right: -12px !important;
-            padding-left: 12px !important;
-            padding-right: 12px !important;
-          }
-          .trending-video-grid {
-            grid-template-columns: 1fr !important;
-            gap: 12px !important;
-          }
-        }
-      `}</style>
     </div>
   );
 }

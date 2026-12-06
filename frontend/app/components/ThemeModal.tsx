@@ -3,7 +3,14 @@
 import React from 'react';
 import { useTheme } from '../context/ThemeContext';
 import { THEME_PRESETS, ThemeMode } from '../utils/materialTheme';
-import { IoCloseOutline, IoColorPaletteOutline, IoMoonOutline, IoSunnyOutline, IoFlashOutline } from 'react-icons/io5';
+import {
+  IoCloseOutline,
+  IoColorPaletteOutline,
+  IoMoonOutline,
+  IoSunnyOutline,
+  IoFlashOutline,
+  IoCheckmark,
+} from 'react-icons/io5';
 
 interface ThemeModalProps {
   isOpen: boolean;
@@ -15,125 +22,127 @@ export default function ThemeModal({ isOpen, onClose }: ThemeModalProps) {
 
   if (!isOpen) return null;
 
+  const modes: { id: ThemeMode; label: string; desc: string; icon: React.ReactNode }[] = [
+    { id: 'dark', label: 'Dark', desc: 'Cinema Obsidian', icon: <IoMoonOutline size={18} /> },
+    { id: 'amoled', label: 'AMOLED', desc: 'True Black', icon: <IoFlashOutline size={18} /> },
+    { id: 'light', label: 'Light', desc: 'Apple Studio', icon: <IoSunnyOutline size={18} /> },
+  ];
+
   return (
-    <div className="drawer-backdrop open" onClick={onClose} style={{ zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <div 
+    <div
+      className="drawer-backdrop open"
+      onClick={onClose}
+      style={{ zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Appearance and Accent"
         className="dropdown-animated lg-floating lg-modal"
         onClick={(e) => e.stopPropagation()}
         style={{
-          borderRadius: '24px',
           padding: '24px',
-          width: '90%',
+          width: '100%',
           maxWidth: '460px',
-          color: 'var(--yt-text-primary)',
+          color: 'var(--kv-text-primary)',
         }}
       >
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '50%',
-              backgroundColor: 'var(--md-sys-color-primary-container, var(--yt-hover))',
-              color: 'var(--md-sys-color-primary, var(--yt-blue))',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div
+              style={{
+                width: '40px',
+                height: '40px',
+                borderRadius: '12px',
+                backgroundColor: 'var(--kv-accent-container)',
+                color: 'var(--kv-accent)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
               <IoColorPaletteOutline size={20} />
             </div>
             <div>
-              <h3 style={{ fontSize: '18px', fontWeight: 600, margin: 0 }}>Theme & Appearance</h3>
-              <p style={{ fontSize: '12px', color: 'var(--yt-text-secondary)', margin: 0 }}>Material You 3 Makeover</p>
+              <h3 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>Appearance & Accent</h3>
+              <p style={{ fontSize: '12px', color: 'var(--kv-text-secondary)', margin: '2px 0 0' }}>
+                Cinema Obsidian & Liquid Glass
+              </p>
             </div>
           </div>
-          <button 
+          <button
+            type="button"
             onClick={onClose}
             className="yt-icon-btn"
-            style={{ width: '32px', height: '32px' }}
+            aria-label="Close appearance modal"
+            title="Close"
           >
-            <IoCloseOutline size={20} />
+            <IoCloseOutline size={22} />
           </button>
         </div>
 
-        {/* Mode Selector (Dark, AMOLED, Light) */}
+        {/* Mode Selector */}
         <div style={{ marginBottom: '20px' }}>
-          <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--yt-text-secondary)', display: 'block', marginBottom: '8px' }}>
-            APPEARANCE MODE
-          </label>
+          <div
+            style={{
+              fontSize: '12px',
+              fontWeight: 600,
+              textTransform: 'uppercase',
+              letterSpacing: '0.04em',
+              color: 'var(--kv-text-tertiary)',
+              marginBottom: '10px',
+            }}
+          >
+            Appearance
+          </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-            <button
-              type="button"
-              onClick={() => setThemeMode('dark')}
-              style={{
-                padding: '10px 12px',
-                borderRadius: '16px',
-                border: themeMode === 'dark' ? '2px solid var(--md-sys-color-primary, var(--yt-blue))' : '1px solid var(--yt-border)',
-                backgroundColor: themeMode === 'dark' ? 'var(--yt-hover)' : 'transparent',
-                color: 'var(--yt-text-primary)',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '6px',
-                cursor: 'pointer',
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <IoMoonOutline size={18} />
-              <span style={{ fontSize: '12px', fontWeight: 500 }}>Dark</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setThemeMode('amoled')}
-              style={{
-                padding: '10px 12px',
-                borderRadius: '16px',
-                border: themeMode === 'amoled' ? '2px solid var(--md-sys-color-primary, var(--yt-blue))' : '1px solid var(--yt-border)',
-                backgroundColor: themeMode === 'amoled' ? '#000000' : 'transparent',
-                color: 'var(--yt-text-primary)',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '6px',
-                cursor: 'pointer',
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <IoFlashOutline size={18} color="#00ffff" />
-              <span style={{ fontSize: '12px', fontWeight: 500 }}>AMOLED</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setThemeMode('light')}
-              style={{
-                padding: '10px 12px',
-                borderRadius: '16px',
-                border: themeMode === 'light' ? '2px solid var(--md-sys-color-primary, var(--yt-blue))' : '1px solid var(--yt-border)',
-                backgroundColor: themeMode === 'light' ? 'var(--yt-hover)' : 'transparent',
-                color: 'var(--yt-text-primary)',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '6px',
-                cursor: 'pointer',
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <IoSunnyOutline size={18} color="#ff9800" />
-              <span style={{ fontSize: '12px', fontWeight: 500 }}>Light</span>
-            </button>
+            {modes.map((m) => {
+              const active = themeMode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setThemeMode(m.id)}
+                  style={{
+                    padding: '12px 10px',
+                    borderRadius: '14px',
+                    border: active
+                      ? '2px solid var(--kv-accent-blue)'
+                      : '1px solid var(--kv-border)',
+                    backgroundColor: active ? 'var(--kv-surface-elevated)' : 'var(--kv-surface)',
+                    color: 'var(--kv-text-primary)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: '4px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {m.icon}
+                  <span style={{ fontSize: '13px', fontWeight: 600 }}>{m.label}</span>
+                  <span style={{ fontSize: '11px', color: 'var(--kv-text-secondary)' }}>{m.desc}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* Preset Palettes */}
-        <div style={{ marginBottom: '20px' }}>
-          <label style={{ fontSize: '13px', fontWeight: 600, color: 'var(--yt-text-secondary)', display: 'block', marginBottom: '8px' }}>
-            COLOR PALETTE
-          </label>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+        {/* Curated Apple Accent Presets */}
+        <div style={{ marginBottom: '18px' }}>
+          <div
+            style={{
+              fontSize: '12px',
+              fontWeight: 600,
+              textTransform: 'uppercase',
+              letterSpacing: '0.04em',
+              color: 'var(--kv-text-tertiary)',
+              marginBottom: '10px',
+            }}
+          >
+            Accent
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
             {THEME_PRESETS.map((preset) => {
               const isActive = currentPreset === preset.id;
               return (
@@ -142,32 +151,37 @@ export default function ThemeModal({ isOpen, onClose }: ThemeModalProps) {
                   type="button"
                   onClick={() => setPreset(preset.id)}
                   style={{
-                    padding: '8px 10px',
-                    borderRadius: '14px',
-                    border: isActive ? `2px solid ${preset.seedColor}` : '1px solid var(--yt-border)',
-                    backgroundColor: isActive ? 'var(--yt-hover)' : 'transparent',
-                    color: 'var(--yt-text-primary)',
+                    padding: '10px 12px',
+                    borderRadius: '12px',
+                    border: isActive
+                      ? `1.5px solid ${preset.seedColor}`
+                      : '1px solid var(--kv-border)',
+                    backgroundColor: isActive ? 'var(--kv-surface-elevated)' : 'var(--kv-surface)',
+                    color: 'var(--kv-text-primary)',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '8px',
+                    gap: '10px',
                     cursor: 'pointer',
-                    fontSize: '11px',
-                    fontWeight: 500,
-                    transition: 'all 0.2s ease',
+                    fontSize: '13px',
+                    fontWeight: isActive ? 600 : 500,
                   }}
                 >
                   <span
                     style={{
-                      width: '12px',
-                      height: '12px',
+                      width: '16px',
+                      height: '16px',
                       borderRadius: '50%',
                       backgroundColor: preset.seedColor,
-                      boxShadow: isActive ? `0 0 8px ${preset.seedColor}` : 'none',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
                       flexShrink: 0,
                     }}
-                  />
+                  >
+                    {isActive && <IoCheckmark size={11} color="#FFFFFF" />}
+                  </span>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {preset.name.split(' ')[0]}
+                    {preset.name}
                   </span>
                 </button>
               );
@@ -175,25 +189,35 @@ export default function ThemeModal({ isOpen, onClose }: ThemeModalProps) {
           </div>
         </div>
 
-        {/* Custom Color Input */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: '12px', borderTop: '1px solid var(--yt-border)' }}>
-          <span style={{ fontSize: '12px', color: 'var(--yt-text-secondary)' }}>Custom Hex Seed:</span>
+        {/* Custom Accent Seed */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingTop: '14px',
+            borderTop: '1px solid var(--kv-border)',
+          }}
+        >
+          <span style={{ fontSize: '13px', color: 'var(--kv-text-secondary)' }}>Custom Accent</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <input
               type="color"
-              value={seedColor.startsWith('#') ? seedColor : '#3880ff'}
+              aria-label="Custom accent color"
+              value={seedColor.startsWith('#') ? seedColor : '#D70015'}
               onChange={(e) => setCustomSeedColor(e.target.value)}
               style={{
                 width: '32px',
                 height: '32px',
                 borderRadius: '50%',
-                border: 'none',
+                border: '1px solid var(--kv-border-strong)',
                 cursor: 'pointer',
                 background: 'transparent',
+                padding: 0,
               }}
             />
-            <span style={{ fontSize: '12px', fontFamily: 'monospace', color: 'var(--yt-text-primary)' }}>
-              {seedColor}
+            <span style={{ fontSize: '13px', fontFamily: 'var(--kv-font-mono)', color: 'var(--kv-text-primary)' }}>
+              {seedColor.toUpperCase()}
             </span>
           </div>
         </div>

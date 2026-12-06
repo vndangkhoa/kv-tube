@@ -3,8 +3,17 @@
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ShortsIcon } from '../icons';
-import { IoHome, IoHomeOutline, IoPerson, IoPersonOutline } from 'react-icons/io5';
+import {
+  IoHome,
+  IoHomeOutline,
+  IoFlash,
+  IoFlashOutline,
+  IoPlayCircle,
+  IoPlayCircleOutline,
+  IoLibrary,
+  IoLibraryOutline,
+  IoSearch,
+} from 'react-icons/io5';
 import { triggerHapticSelection } from '../utils/nativeBridge';
 import { usePlayer } from '../context/PlayerContext';
 
@@ -13,65 +22,65 @@ export default function MobileNav() {
   const router = useRouter();
   const { isMiniPlayerOpen } = usePlayer();
   const trackRef = useRef<HTMLDivElement>(null);
-  const [isMobile, setIsMobile] = useState(false);
+  const [showDock, setShowDock] = useState(false);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
 
   useEffect(() => {
-    const handleResize = () => {
-      setIsMobile(window.innerWidth <= 768);
+    const updateVisibility = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const isCompactPhone = w < 640;
+      const isCompactLandscape = h <= 520 && w > h;
+      setShowDock(isCompactPhone || isCompactLandscape);
     };
-    handleResize();
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    updateVisibility();
+    window.addEventListener('resize', updateVisibility);
+    return () => window.removeEventListener('resize', updateVisibility);
   }, []);
 
-  // Strictly mobile browse mode: hide on desktop, /watch, or whenever floating mini-player is open
-  if (!isMobile || pathname === '/watch' || isMiniPlayerOpen) {
+  if (!showDock || pathname === '/watch' || isMiniPlayerOpen) {
     return null;
   }
 
   const navItems = [
     {
-      label: 'Shorts',
-      path: '/shorts',
-      icon: (active: boolean) => (
-        <ShortsIcon
-          size={21}
-          filled={active}
-          color={active ? 'var(--yt-text-primary, #F1F1F1)' : 'var(--yt-text-secondary, #AAAAAA)'}
-        />
-      ),
-    },
-    {
       label: 'Home',
       path: '/',
       icon: (active: boolean) =>
-        active ? (
-          <IoHome size={21} color="var(--yt-text-primary, #F1F1F1)" />
-        ) : (
-          <IoHomeOutline size={21} color="var(--yt-text-secondary, #AAAAAA)" />
-        ),
+        active ? <IoHome size={20} /> : <IoHomeOutline size={20} />,
     },
     {
-      label: 'Account',
+      label: 'Shorts',
+      path: '/shorts',
+      icon: (active: boolean) =>
+        active ? <IoFlash size={20} /> : <IoFlashOutline size={20} />,
+    },
+    {
+      label: 'Subs',
+      path: '/feed/subscriptions',
+      icon: (active: boolean) =>
+        active ? <IoPlayCircle size={20} /> : <IoPlayCircleOutline size={20} />,
+    },
+    {
+      label: 'Library',
       path: '/feed/library',
       icon: (active: boolean) =>
-        active ? (
-          <IoPerson size={21} color="var(--yt-text-primary, #F1F1F1)" />
-        ) : (
-          <IoPersonOutline size={21} color="var(--yt-text-secondary, #AAAAAA)" />
-        ),
+        active ? <IoLibrary size={20} /> : <IoLibraryOutline size={20} />,
     },
   ];
 
   const activeIndex = pathname.startsWith('/shorts')
-    ? 0
-    : pathname.startsWith('/feed') ||
-        pathname.startsWith('/settings') ||
-        pathname.startsWith('/downloads')
+    ? 1
+    : pathname.startsWith('/feed/subscriptions')
       ? 2
-      : 1;
+      : pathname.startsWith('/feed') ||
+          pathname.startsWith('/settings') ||
+          pathname.startsWith('/downloads') ||
+          pathname.startsWith('/playlists') ||
+          pathname.startsWith('/playlist')
+        ? 3
+        : 0;
 
   const displayIndex = dragIndex ?? hoveredIndex ?? activeIndex;
 
@@ -82,7 +91,7 @@ export default function MobileNav() {
     return Math.max(0, Math.min(navItems.length - 1, raw));
   };
 
-  const handleTabClick = (path: string, isActive: boolean) => {
+  const handleTabClick = (isActive: boolean) => {
     triggerHapticSelection();
     if (isActive && typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -90,95 +99,97 @@ export default function MobileNav() {
   };
 
   return (
-    <nav
-      className="mobile-nav lg-floating lg-capsule"
-      style={{ zIndex: 999 }}
-      onPointerLeave={() => {
-        setHoveredIndex(null);
-        setDragIndex(null);
-      }}
-      onTouchStart={(e) => {
-        if (e.touches.length === 1) {
-          const idx = indexFromClientX(e.touches[0].clientX);
-          if (idx !== null) setDragIndex(idx);
-        }
-      }}
-      onTouchMove={(e) => {
-        if (e.touches.length === 1) {
-          const idx = indexFromClientX(e.touches[0].clientX);
-          if (idx !== null) setDragIndex(idx);
-        }
-      }}
-      onTouchEnd={() => {
-        if (dragIndex !== null && dragIndex !== activeIndex) {
-          triggerHapticSelection();
-          router.push(navItems[dragIndex].path);
-        }
-        setDragIndex(null);
-      }}
-      onTouchCancel={() => setDragIndex(null)}
-    >
-      <div className="mobile-nav-track" ref={trackRef}>
-        <div
-          className={`mobile-nav-slider ${hoveredIndex !== null || dragIndex !== null ? 'is-interactive' : ''}`}
-          style={{ transform: `translate3d(${displayIndex * 100}%, 0, 0)` }}
-          aria-hidden="true"
-        />
-        {navItems.map((item, idx) => {
-          const isActive = idx === activeIndex;
-          const isHighlighted = idx === displayIndex;
-          const itemColor = isHighlighted
-            ? 'var(--yt-text-primary, #F1F1F1)'
-            : 'var(--yt-text-secondary, #AAAAAA)';
+    <div className="kv-mobile-dock-wrap">
+      <nav
+        className="mobile-nav lg-floating lg-capsule"
+        aria-label="Primary navigation"
+        onPointerLeave={() => {
+          setHoveredIndex(null);
+          setDragIndex(null);
+        }}
+        onTouchStart={(e) => {
+          if (e.touches.length === 1 && window.innerHeight > 520) {
+            const idx = indexFromClientX(e.touches[0].clientX);
+            if (idx !== null) setDragIndex(idx);
+          }
+        }}
+        onTouchMove={(e) => {
+          if (e.touches.length === 1 && window.innerHeight > 520) {
+            const idx = indexFromClientX(e.touches[0].clientX);
+            if (idx !== null) setDragIndex(idx);
+          }
+        }}
+        onTouchEnd={() => {
+          if (dragIndex !== null && dragIndex !== activeIndex) {
+            triggerHapticSelection();
+            router.push(navItems[dragIndex].path);
+          }
+          setDragIndex(null);
+        }}
+        onTouchCancel={() => setDragIndex(null)}
+      >
+        <div className="mobile-nav-track" ref={trackRef}>
+          <div
+            className={`mobile-nav-slider ${hoveredIndex !== null || dragIndex !== null ? 'is-interactive' : ''}`}
+            style={{ transform: `translate3d(${displayIndex * 100}%, 0, 0)` }}
+            aria-hidden="true"
+          />
+          {navItems.map((item, idx) => {
+            const isActive = idx === activeIndex;
+            const isHighlighted = idx === displayIndex;
+            const itemColor = isHighlighted
+              ? 'var(--kv-text-primary)'
+              : 'var(--kv-text-secondary)';
 
-          return (
-            <Link
-              key={item.label}
-              href={item.path}
-              onPointerEnter={() => setHoveredIndex(idx)}
-              onClick={() => handleTabClick(item.path, isActive)}
-              className={`mobile-nav-item ${isActive ? 'active' : ''}`}
-              style={{
-                position: 'relative',
-                zIndex: 2,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                height: '100%',
-                padding: '4px 0',
-                textDecoration: 'none',
-                transition: 'color 0.15s ease',
-                WebkitTapHighlightColor: 'transparent',
-              }}
-            >
-              <div
-                className="mobile-nav-pill"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  height: '24px',
-                }}
+            return (
+              <Link
+                key={item.label}
+                href={item.path}
+                onPointerEnter={() => setHoveredIndex(idx)}
+                onClick={() => handleTabClick(isActive)}
+                className={`mobile-nav-item ${isActive ? 'active' : ''}`}
+                aria-label={item.label}
+                style={{ color: itemColor }}
               >
-                {item.icon(isHighlighted)}
-              </div>
-              <span
-                style={{
-                  marginTop: '2px',
-                  fontSize: '10px',
-                  fontWeight: isHighlighted ? 600 : 400,
-                  color: itemColor,
-                  lineHeight: 1.15,
-                  letterSpacing: '0.1px',
-                }}
-              >
-                {item.label}
-              </span>
-            </Link>
-          );
-        })}
-      </div>
-    </nav>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    height: '22px',
+                    color: isHighlighted && isActive ? 'var(--kv-accent)' : itemColor,
+                  }}
+                >
+                  {item.icon(isHighlighted)}
+                </div>
+                <span
+                  className="mobile-nav-label"
+                  style={{
+                    fontWeight: isHighlighted ? 600 : 500,
+                    color: isHighlighted && isActive ? 'var(--kv-accent)' : itemColor,
+                  }}
+                >
+                  {item.label}
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Detached Liquid Glass Search Orb (Apple iOS 26 tab bar pattern) */}
+      <button
+        type="button"
+        className="kv-mobile-search-orb lg-floating"
+        aria-label="Search"
+        title="Search"
+        onClick={() => {
+          triggerHapticSelection();
+          window.dispatchEvent(new CustomEvent('kv:open-search'));
+        }}
+      >
+        <IoSearch size={21} />
+      </button>
+    </div>
   );
 }

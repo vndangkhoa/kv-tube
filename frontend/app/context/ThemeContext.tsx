@@ -11,7 +11,7 @@ import {
 } from '../utils/materialTheme';
 
 interface ThemeContextType {
-  theme: 'light' | 'dark'; // for backward compatibility
+  theme: 'light' | 'dark';
   themeMode: ThemeMode;
   currentPreset: string;
   seedColor: string;
@@ -28,36 +28,40 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [themeMode, setThemeModeState] = useState<ThemeMode>('dark');
-  const [currentPreset, setCurrentPreset] = useState<string>('dynamic');
-  const [seedColor, setSeedColor] = useState<string>('#3880ff');
-  const [dynamicColor, setDynamicColor] = useState<string | null>(null);
+  const [currentPreset, setCurrentPreset] = useState<string>('cinema-crimson');
+  const [seedColor, setSeedColor] = useState<string>('#D70015');
+  const [ambientColor, setAmbientColor] = useState<string | null>(null);
 
-  const activeSeed = dynamicColor || seedColor;
-  const colors = generateMaterial3Theme(activeSeed, themeMode);
+  const colors = generateMaterial3Theme(seedColor, themeMode);
 
-  // Initialize from LocalStorage or default to dark
   useEffect(() => {
     try {
-      const urlTheme = typeof window !== 'undefined' ? (new URLSearchParams(window.location.search).get('theme') as ThemeMode) : null;
-      
-      // Auto-migrate legacy light default to dark
-      const isMigrated = localStorage.getItem('kv_theme_migrated_v2') === 'true';
-      if (!isMigrated) {
-        localStorage.setItem('kv_theme_mode', 'dark');
-        localStorage.setItem('theme', 'dark');
-        localStorage.setItem('kv_theme_migrated_v2', 'true');
+      const urlTheme =
+        typeof window !== 'undefined'
+          ? (new URLSearchParams(window.location.search).get('theme') as ThemeMode | null)
+          : null;
+
+      const savedMode =
+        urlTheme ||
+        (localStorage.getItem('kv_theme_mode') as ThemeMode | null) ||
+        (localStorage.getItem('theme') as ThemeMode | null) ||
+        'dark';
+
+      // Migrate legacy M3 default seed (#3880ff / dynamic) to Cinema Crimson
+      let savedPreset = localStorage.getItem('kv_theme_preset') || 'cinema-crimson';
+      let savedSeed = localStorage.getItem('kv_theme_seed') || '#D70015';
+      const migratedV3 = localStorage.getItem('kv_apple_hig_v1') === 'true';
+      if (!migratedV3) {
+        if (savedSeed.toLowerCase() === '#3880ff' || savedPreset === 'dynamic') {
+          savedPreset = 'cinema-crimson';
+          savedSeed = '#D70015';
+        }
+        localStorage.setItem('kv_apple_hig_v1', 'true');
       }
 
-      const savedMode = urlTheme ||
-                        (localStorage.getItem('kv_theme_mode') as ThemeMode) || 
-                        (localStorage.getItem('theme') as ThemeMode) ||
-                        'dark';
-      const savedPreset = localStorage.getItem('kv_theme_preset') || 'dynamic';
-      const savedSeed = localStorage.getItem('kv_theme_seed') || '#3880ff';
-
       if (savedMode) setThemeModeState(savedMode);
-      if (savedPreset) setCurrentPreset(savedPreset);
-      if (savedSeed) setSeedColor(savedSeed);
+      setCurrentPreset(savedPreset);
+      setSeedColor(savedSeed);
 
       const initialColors = generateMaterial3Theme(savedSeed, savedMode);
       applyMaterial3Theme(initialColors, savedMode);
@@ -66,18 +70,20 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Sync theme changes to DOM and LocalStorage
   useEffect(() => {
     applyMaterial3Theme(colors, themeMode);
+    if (ambientColor && typeof document !== 'undefined') {
+      document.documentElement.style.setProperty('--ambient-glow', ambientColor);
+    }
     try {
       localStorage.setItem('kv_theme_mode', themeMode);
       localStorage.setItem('theme', themeMode === 'light' ? 'light' : 'dark');
       localStorage.setItem('kv_theme_preset', currentPreset);
       localStorage.setItem('kv_theme_seed', seedColor);
-    } catch (e) {
-      // ignore localstorage errors
+    } catch {
+      // ignore storage errors
     }
-  }, [colors, themeMode, currentPreset, seedColor]);
+  }, [colors, themeMode, currentPreset, seedColor, ambientColor]);
 
   const setThemeMode = useCallback((mode: ThemeMode) => {
     setThemeModeState(mode);
@@ -89,7 +95,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setPreset = useCallback((presetId: string) => {
     setCurrentPreset(presetId);
-    setDynamicColor(null);
+    setAmbientColor(null);
     const found = THEME_PRESETS.find((p) => p.id === presetId);
     if (found) {
       setSeedColor(found.seedColor);
@@ -98,24 +104,37 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const setCustomSeedColor = useCallback((hex: string) => {
     setCurrentPreset('custom');
-    setDynamicColor(null);
+    setAmbientColor(null);
     setSeedColor(hex);
   }, []);
 
-  const adaptToThumbnail = useCallback(async (thumbnailUrl: string) => {
-    if (currentPreset !== 'dynamic' && currentPreset !== 'custom') return;
-    try {
-      const dominant = await extractDominantColor(thumbnailUrl);
-      if (dominant) {
-        setDynamicColor(dominant);
+  // Only adapts subtle theater ambient glow without mutating chrome/control colors
+  const adaptToThumbnail = useCallback(
+    async (thumbnailUrl: string) => {
+      if (currentPreset !== 'dynamic' && currentPreset !== 'cinema-crimson') return;
+      try {
+        const dominant = await extractDominantColor(thumbnailUrl);
+        if (dominant) {
+          const isLight = themeMode === 'light';
+          const c = dominant.replace('#', '');
+          const num = parseInt(c, 16);
+          if (!Number.isNaN(num)) {
+            const r = (num >> 16) & 255;
+            const g = (num >> 8) & 255;
+            const b = num & 255;
+            const glow = `rgba(${r}, ${g}, ${b}, ${isLight ? '0.10' : '0.24'})`;
+            setAmbientColor(glow);
+          }
+        }
+      } catch {
+        // fallback silently
       }
-    } catch (e) {
-      // fallback silently
-    }
-  }, [currentPreset]);
+    },
+    [currentPreset, themeMode]
+  );
 
   const resetDynamicColor = useCallback(() => {
-    setDynamicColor(null);
+    setAmbientColor(null);
   }, []);
 
   return (
@@ -124,7 +143,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         theme: themeMode === 'light' ? 'light' : 'dark',
         themeMode,
         currentPreset,
-        seedColor: activeSeed,
+        seedColor,
         colors,
         toggleTheme,
         setThemeMode,
