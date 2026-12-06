@@ -48,7 +48,7 @@ export default function Logo({ size = 24, showText = true, region, className }: 
       </svg>
 
       {showText && (
-        <div style={{ display: 'inline-flex', alignItems: 'baseline', gap: '3px' }}>
+        <div className="yt-logo-wordmark" style={{ display: 'inline-flex', alignItems: 'baseline', gap: '3px' }}>
           <span
             style={{
               fontSize: '18px',

@@ -359,7 +359,10 @@ export function applyMaterial3Theme(colors: ThemeColors, mode: ThemeMode) {
 export async function extractDominantColor(imageUrl: string): Promise<string> {
   if (typeof window === 'undefined' || !imageUrl) return '#D70015';
 
-  const sanitizedUrl = proxiedImageUrl(imageUrl);
+  const rawSanitizedUrl = proxiedImageUrl(imageUrl);
+  const sanitizedUrl = /^https?:\/\//i.test(rawSanitizedUrl)
+    ? `/api/proxy?url=${encodeURIComponent(rawSanitizedUrl)}`
+    : rawSanitizedUrl;
 
   return new Promise((resolve) => {
     const img = new Image();

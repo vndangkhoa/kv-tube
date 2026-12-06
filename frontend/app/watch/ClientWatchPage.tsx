@@ -1948,13 +1948,13 @@ export default function ClientWatchPage() {
                 margin: '0 auto',
                 padding: isMobile ? '0 12px 80px' : '20px 24px',
                 display: 'grid',
-                gridTemplateColumns: isMobile ? '1fr' : (activeRightTab ? 'minmax(0, 1fr) 464px' : 'minmax(0, 1fr) 64px'),
+                gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : (activeRightTab ? 'minmax(0, 1fr) 474px' : 'minmax(0, 1fr) 74px'),
                 gap: '24px',
                 boxSizing: 'border-box',
                 transition: 'grid-template-columns 0.2s cubic-bezier(0.05, 0, 0, 1)',
             }}>
                 {/* Main Content (Player, Info, Recommendations Grid) */}
-                <div className="watch-main" style={{ minWidth: 0, width: '100%' }}>
+                <div className="watch-main" style={{ minWidth: 0, width: '100%', maxWidth: '100%', overflowX: 'clip' }}>
                     {/* Video Player in Default (non-theater) mode */}
                     {!wideMode && (
                         <div style={{
@@ -1972,7 +1972,7 @@ export default function ClientWatchPage() {
                     )}
 
                     {/* Video Info Body */}
-                    <div className="watch-main-body" style={{ width: '100%' }}>
+                    <div className="watch-main-body" style={{ width: '100%', minWidth: 0, maxWidth: '100%' }}>
                         <VideoInfo
                             video={videoInfo}
                             onOpenDownload={() => setShowDownload(true)}
@@ -2180,7 +2180,7 @@ export default function ClientWatchPage() {
             <style jsx>{`
                 @media (max-width: 1023px) {
                     .watch-page-container {
-                        grid-template-columns: 1fr !important;
+                        grid-template-columns: minmax(0, 1fr) !important;
                         padding: 0 12px 84px !important;
                         gap: 16px !important;
                     }

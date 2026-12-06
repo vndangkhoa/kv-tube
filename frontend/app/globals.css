@@ -169,6 +169,8 @@
     scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
     background-color: var(--kv-bg);
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   body {
@@ -180,7 +182,8 @@
     letter-spacing: -0.008em;
     margin: 0;
     padding: 0;
-    overflow-x: hidden;
+    max-width: 100%;
+    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -1600,6 +1603,8 @@
   margin-top: calc(var(--kv-header-height) + env(safe-area-inset-top, 0px));
   min-height: calc(100dvh - var(--kv-header-height));
   background-color: var(--kv-bg);
+  min-width: 0;
+  overflow-x: clip;
   transition: margin-left 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -2784,8 +2789,9 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  flex-shrink: 0;
+  flex: 1 1 auto;
   min-width: 0;
+  max-width: 100%;
 }
 
 .watch-channel-link {
@@ -2793,6 +2799,7 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
+  overflow: hidden;
   flex: 1 1 auto;
 }
 
@@ -2914,6 +2921,8 @@
   align-items: center;
   gap: 8px;
   overflow-x: auto;
+  min-width: 0;
+  max-width: 100%;
   padding-bottom: 4px;
 }
 
@@ -3366,7 +3375,7 @@
   }
 
   .watch-page-container {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: minmax(0, 1fr) !important;
     padding: 0 16px 84px !important;
     gap: 16px !important;
   }
@@ -3375,10 +3384,46 @@
   .watch-sidebar {
     min-width: 0 !important;
     width: 100% !important;
+    max-width: 100% !important;
   }
 
   .watch-sidebar {
     display: none !important;
+  }
+
+  .watch-action-wide {
+    display: none !important;
+  }
+
+  .watch-meta-container {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .watch-channel-group {
+    width: 100%;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .watch-sub-btn {
+    flex-shrink: 0;
+  }
+
+  .watch-actions-scroll-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    justify-content: flex-start;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    scrollbar-width: none;
+    padding: 2px 0 6px;
   }
 
   .watch-recommendations-grid {
@@ -3545,6 +3590,47 @@
   .kv-page-narrow {
     padding-left: 12px;
     padding-right: 12px;
+  }
+}
+
+/* Foldable Unfolded Narrow Widths (640px - 840px): keep top capsule tabs & account avatar inside header */
+@media (min-width: 640px) and (max-width: 840px) {
+  .yt-header {
+    padding: env(safe-area-inset-top, 0px) 10px 0;
+    gap: 6px;
+  }
+
+  .yt-header-left {
+    gap: 4px;
+  }
+
+  .yt-header-right {
+    gap: 2px;
+  }
+
+  .yt-header-tablet-tabs {
+    padding: 3px;
+    gap: 2px;
+    min-width: 0;
+    flex-shrink: 1;
+  }
+
+  .yt-header-tablet-tab {
+    height: 32px;
+    padding: 0 9px;
+    font-size: 12px;
+    gap: 4px;
+  }
+
+  .yt-icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 720px) {
+  .yt-logo-wordmark {
+    display: none !important;
   }
 }
 

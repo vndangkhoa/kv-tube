@@ -829,7 +829,7 @@ function getCacheTtls(subPath: string): { freshMs: number; staleMs: number } | n
     return { freshMs: 5 * 60 * 1000, staleMs: 20 * 60 * 1000 };
   }
   if (subPath.startsWith('/api/manifest/dash/')) {
-    return { freshMs: 5 * 60 * 1000, staleMs: 20 * 60 * 1000 };
+    return { freshMs: 2 * 60 * 1000, staleMs: 5 * 60 * 1000 };
   }
   return null;
 }
@@ -1076,12 +1076,15 @@ async function handleProxy(req: NextRequest, pathParts: string[]) {
     req.method === 'GET' && !isAuthApi && !isStreamOrMediaPath && !req.headers.get('range')
       ? getCacheTtls(subPath)
       : null;
+  const forceFresh = req.nextUrl.searchParams.get('fresh') === '1';
+  const cacheParams = new URLSearchParams(req.nextUrl.searchParams);
+  cacheParams.delete('fresh');
   const cacheKey = cacheTtls
-    ? `${validCustomInstance || 'default'}:${subPath}?${req.nextUrl.searchParams.toString()}`
+    ? `${validCustomInstance || 'default'}:${subPath}?${cacheParams.toString()}`
     : null;
   const isBgRevalidate = req.headers.get('x-kv-bg-revalidate') === '1';
 
-  if (cacheKey && !isBgRevalidate) {
+  if (cacheKey && !isBgRevalidate && !forceFresh) {
     const cached = SERVER_API_CACHE.get(cacheKey);
     const now = Date.now();
     if (cached && now < cached.staleUntil) {
@@ -1385,7 +1388,7 @@ async function handleProxy(req: NextRequest, pathParts: string[]) {
 
       const targetUrl = new URL(effectivePath, instance);
       req.nextUrl.searchParams.forEach((val, key) => {
-        targetUrl.searchParams.set(key, val);
+        if (key !== 'fresh') targetUrl.searchParams.set(key, val);
       });
 
       if (

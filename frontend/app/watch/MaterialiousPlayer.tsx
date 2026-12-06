@@ -462,6 +462,8 @@ export default function MaterialiousPlayer({
     const startPos = initialTimeParam > 0 ? initialTimeParam : 0;
     setCurrentTime(startPos);
     setGlobalCurrentTime(startPos);
+    setScrubTime(null);
+    isScrubbingRef.current = false;
     setDuration(0);
     setBuffered(0);
   }, [videoId, setGlobalCurrentTime, clearStartupUnstickTimers]);
@@ -473,6 +475,8 @@ export default function MaterialiousPlayer({
       if (qualityNoticeTimerRef.current) clearTimeout(qualityNoticeTimerRef.current);
     };
   }, [clearStartupUnstickTimers]);
+  const [scrubTime, setScrubTime] = useState<number | null>(null);
+  const isScrubbingRef = useRef(false);
   const [duration, setDuration] = useState(0);
   const [buffered, setBuffered] = useState(0);
   const [volume, setVolume] = useState(1);
@@ -636,6 +640,9 @@ export default function MaterialiousPlayer({
   const stepDownFromStalledTrackRef = useRef<
     (reason: 'stall' | 'error', fatalMediaError?: boolean) => boolean
   >(() => false);
+  const fallbackToProgressiveRef = useRef<
+    (reason: string, seekTime?: number) => Promise<void>
+  >(async () => {});
 
   stepDownFromStalledTrackRef.current = (
     reason: 'stall' | 'error',
@@ -770,7 +777,6 @@ export default function MaterialiousPlayer({
     const tracks: any[] = player.getVariantTracks?.() || [];
     const active = tracks.find((t: any) => t.active);
     const activeHeight = targetHeightHint ?? active?.height ?? 0;
-    if (activeHeight <= 360) return;
 
     const startTime = vid.currentTime;
     const timeoutMs = activeHeight >= 1440 ? 9000 : 8000;
@@ -779,7 +785,10 @@ export default function MaterialiousPlayer({
       const v = videoRef.current;
       if (!v || v.paused || forcePausedRef.current || !shakaPlayerRef.current) return;
       if (v.currentTime - startTime >= 0.25 && v.readyState >= 3) return;
-      stepDownFromStalledTrackRef.current('stall', false);
+      const stepped = stepDownFromStalledTrackRef.current('stall', false);
+      if (!stepped) {
+        void fallbackToProgressiveRef.current('midplay-stall', v.currentTime || 0);
+      }
     }, timeoutMs);
   };
 
@@ -826,10 +835,16 @@ export default function MaterialiousPlayer({
           vid.play().catch(() => {
             setIsPlaying(false);
             setGlobalIsPlaying(false);
+            if (vid.readyState >= 2) {
+              setIsBuffering(false);
+            }
           });
         } else if (err?.name !== 'AbortError') {
           setIsPlaying(false);
           setGlobalIsPlaying(false);
+          if (vid.readyState >= 2) {
+            setIsBuffering(false);
+          }
         }
       });
     },
@@ -1011,6 +1026,60 @@ export default function MaterialiousPlayer({
       setQualities(qualList);
     }
 
+    let progressiveFallbackTriggered = false;
+    let refreshedManifestOn403 = false;
+
+    async function fallbackToProgressiveMp4(reason: string, seekTime = 0) {
+      const vid = videoRef.current;
+      if (isCancelled || progressiveFallbackTriggered || !vid) return;
+      progressiveFallbackTriggered = true;
+      clearStartupUnstickTimers();
+      clearStallWatchdog();
+      console.warn(`[MaterialiousPlayer] Switching to progressive MP4 fallback (${reason})`);
+
+      const activePlayer = shakaPlayerRef.current;
+      if (activePlayer) {
+        shakaPlayerRef.current = null;
+        shakaDestroyPromiseRef.current = activePlayer.destroy().catch(() => {});
+        await shakaDestroyPromiseRef.current;
+        if (isCancelled) return;
+      }
+
+      const vData =
+        videoDataRef.current ||
+        (await invidious.getVideo(videoId).catch(() => null));
+      if (isCancelled) return;
+
+      const fStreams = Array.isArray(vData?.formatStreams) ? vData.formatStreams : [];
+      const prog = fStreams.find((f: any) => f.url && f.container === 'mp4') || fStreams[0];
+      usingProgressiveRef.current = true;
+      triedLatestVersionFallbackRef.current = !prog?.url;
+      setNeedsSeparateAudio(false);
+      setIsBuffering(false);
+
+      if (seekTime > 1) {
+        vid.addEventListener(
+          'loadedmetadata',
+          () => {
+            if (!isCancelled && isFinite(vid.duration) && seekTime < vid.duration) {
+              vid.currentTime = seekTime;
+            }
+          },
+          { once: true }
+        );
+      }
+
+      vid.src = prog?.url
+        ? invidious.proxyUrl(prog.url)
+        : `/api/invidious/latest_version?id=${encodeURIComponent(videoId)}&itag=18`;
+      vid.load();
+      if (autoplayRef.current && !forcePausedRef.current && !userPausedRef.current) {
+        attemptAutoplay(vid);
+      }
+    }
+
+    fallbackToProgressiveRef.current = fallbackToProgressiveMp4;
+
     async function loadStream(attempt = 1) {
       try {
         const vid = videoRef.current;
@@ -1060,8 +1129,34 @@ export default function MaterialiousPlayer({
             const err = ev?.detail;
             if (!err) return;
             if (err.severity === 2) {
+              // If a cached manifest stream URL returned 403/502 (e.g. during timeline seek), reload fresh manifest once
+              const httpStatus = Number(err?.data?.[1] || 0);
+              const isHttpBlock = httpStatus === 403 || httpStatus === 502 || err.code === 1001 || err.code === 1002;
+              if (err.category === 1 && isHttpBlock && !refreshedManifestOn403 && !reloadingAfterErrorRef.current) {
+                refreshedManifestOn403 = true;
+                reloadingAfterErrorRef.current = true;
+                const savedTime = vid.currentTime || 0;
+                const freshManifestUrl = `/api/invidious/api/manifest/dash/id/${encodeURIComponent(videoId)}?fresh=1`;
+                void player
+                  .load(freshManifestUrl, savedTime)
+                  .then(() => {
+                    syncActiveShakaStats(player);
+                    setIsBuffering(false);
+                    attemptAutoplay(vid);
+                  })
+                  .catch(() => {
+                    void fallbackToProgressiveMp4('shaka-fresh-manifest-failed', savedTime);
+                  })
+                  .finally(() => {
+                    reloadingAfterErrorRef.current = false;
+                  });
+                return;
+              }
               const isMediaOrManifest = err.category === 3 || err.category === 4;
-              stepDownFromStalledTrackRef.current('error', isMediaOrManifest);
+              const stepped = stepDownFromStalledTrackRef.current('error', isMediaOrManifest);
+              if (!stepped) {
+                void fallbackToProgressiveMp4('shaka-fatal-error', vid.currentTime || 0);
+              }
             }
           };
           player.addEventListener('adaptation', onShakaAdaptation);
@@ -1098,12 +1193,12 @@ export default function MaterialiousPlayer({
               gapPadding: 0.02,
               allowMediaSourceRecoveries: true,
               retryParameters: {
-                maxAttempts: 3,
-                baseDelay: 350,
+                maxAttempts: 2,
+                baseDelay: 300,
                 backoffFactor: 1.5,
-                timeout: 22_000,
-                connectionTimeout: 10_000,
-                stallTimeout: 8_000,
+                timeout: 10_000,
+                connectionTimeout: 6_000,
+                stallTimeout: 5_000,
               },
             },
             abr: {
@@ -1210,6 +1305,9 @@ export default function MaterialiousPlayer({
                     vid.currentTime = nudge;
                   }
                 }
+                if (vid.readyState >= 2 && vid.paused) {
+                  setIsBuffering(false);
+                }
                 if (vid.readyState >= 2 && !vid.paused) {
                   vid.pause();
                 }
@@ -1238,27 +1336,17 @@ export default function MaterialiousPlayer({
                 if (be > target + 0.05) {
                   vid.currentTime = target;
                 }
+                if (vid.readyState >= 2) {
+                  setIsBuffering(false);
+                }
                 kickPlay();
-              }, 3800);
+              }, 3600);
 
-              const t3 = setTimeout(async () => {
+              const t3 = setTimeout(() => {
                 if (isCancelled || userPausedRef.current || forcePausedRef.current) return;
                 if (vid.currentTime >= 0.05 || shakaPlayerRef.current !== player) return;
-                console.warn('[MaterialiousPlayer] Startup still stuck at 0:00 after 7s, forcing progressive MP4 fallback');
-                shakaPlayerRef.current = null;
-                shakaDestroyPromiseRef.current = player.destroy().catch(() => {});
-                await shakaDestroyPromiseRef.current;
-                if (isCancelled) return;
-                const vData = videoDataRef.current;
-                const fStreams = Array.isArray(vData?.formatStreams) ? vData.formatStreams : [];
-                const prog = fStreams.find((f: any) => f.url && f.container === 'mp4') || fStreams[0];
-                usingProgressiveRef.current = true;
-                triedLatestVersionFallbackRef.current = !prog?.url;
-                setNeedsSeparateAudio(false);
-                vid.src = prog?.url ? invidious.proxyUrl(prog.url) : `/api/invidious/latest_version?id=${encodeURIComponent(videoId)}&itag=18`;
-                vid.load();
-                kickPlay();
-              }, 7000);
+                void fallbackToProgressiveMp4('startup-timeout', 0);
+              }, 5000);
 
               startupUnstickTimersRef.current = [t1, t2, t3];
             }
@@ -1348,6 +1436,7 @@ export default function MaterialiousPlayer({
 
     return () => {
       isCancelled = true;
+      fallbackToProgressiveRef.current = async () => {};
       clearStartupUnstickTimers();
       const prevPlayer = shakaPlayerRef.current;
       shakaPlayerRef.current = null;
@@ -1542,7 +1631,8 @@ export default function MaterialiousPlayer({
       }
     };
     const onWaiting = () => {
-      if (!video.paused && shakaPlayerRef.current) {
+      if (video.paused || forcePausedRef.current) return;
+      if (shakaPlayerRef.current) {
         armStallWatchdogRef.current();
       }
       // Never flash the full-screen buffering overlay during a seamless quality transition
@@ -1553,7 +1643,8 @@ export default function MaterialiousPlayer({
       if (needsSeparateAudio && audio) audio.pause();
     };
     const onStalled = () => {
-      if (!video.paused && shakaPlayerRef.current) {
+      if (video.paused || forcePausedRef.current) return;
+      if (shakaPlayerRef.current) {
         armStallWatchdogRef.current();
       }
       if (isSwitchingQualityRef.current || getBufferedAheadSeconds(video) > 0.35) {
@@ -2073,10 +2164,37 @@ export default function MaterialiousPlayer({
     const video = videoRef.current;
     const audio = audioRef.current;
     if (!video) return;
-    const next = Math.max(0, Math.min(duration, seconds));
+    const totalDur = duration || (isFinite(video.duration) ? video.duration : 0);
+    const next = Math.max(0, totalDur > 0 ? Math.min(totalDur, seconds) : seconds);
+
+    clearStallWatchdog();
+    if (shakaPlayerRef.current) {
+      steadyStateConfiguredRef.current = false;
+      try {
+        shakaPlayerRef.current.configure({
+          streaming: {
+            rebufferingGoal: 0.15,
+          },
+        });
+      } catch {}
+    }
+
     video.currentTime = next;
     if (needsSeparateAudio && audio) audio.currentTime = next;
     setCurrentTime(next);
+
+    if (!userPausedRef.current && !forcePausedRef.current && autoplayRef.current) {
+      const resumePlayback = () => {
+        if (userPausedRef.current || forcePausedRef.current) return;
+        setIsBuffering(false);
+        attemptAutoplay(video);
+      };
+      if (video.readyState >= 2) {
+        resumePlayback();
+      } else {
+        video.addEventListener('seeked', resumePlayback, { once: true });
+      }
+    }
     resetControlsTimer();
   };
 
@@ -2285,8 +2403,9 @@ export default function MaterialiousPlayer({
     }
   }, [videoId, autoplay, attemptAutoplay, onError]);
 
-  const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
-  const bufferedPercent = duration > 0 ? (buffered / duration) * 100 : 0;
+  const displayTime = scrubTime !== null ? scrubTime : currentTime;
+  const progressPercent = duration > 0 ? Math.min(100, Math.max(0, (displayTime / duration) * 100)) : 0;
+  const bufferedPercent = duration > 0 ? Math.min(100, Math.max(0, (buffered / duration) * 100)) : 0;
 
   return (
     <div
@@ -2932,13 +3051,18 @@ export default function MaterialiousPlayer({
           onClick={(e) => e.stopPropagation()}
           style={{
             position: 'absolute',
-            top: sponsorToast ? '62px' : '20px',
-            right: '20px',
+            bottom: '64px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            maxWidth: 'calc(100% - 24px)',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
             backgroundColor: 'rgba(28, 28, 30, 0.92)',
             backdropFilter: 'blur(12px)',
             border: '1px solid rgba(255,255,255,0.15)',
             borderRadius: '24px',
-            padding: '8px 14px',
+            padding: '7px 14px',
             color: '#ffffff',
             fontSize: '12px',
             fontWeight: 600,
@@ -2950,7 +3074,7 @@ export default function MaterialiousPlayer({
             pointerEvents: 'none',
           }}
         >
-          <span>{qualityNotice}</span>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{qualityNotice}</span>
         </div>
       )}
 
@@ -3042,8 +3166,9 @@ export default function MaterialiousPlayer({
         </div>
       )}
 
-      {/* Material 3 Floating Control Bar Overlay */}
+      {/* Apple Liquid Glass Floating Control Bar Overlay */}
       <div
+        className="player-bottom-bar"
         onClick={(e) => e.stopPropagation()}
         style={{
           position: 'absolute',
@@ -3061,89 +3186,126 @@ export default function MaterialiousPlayer({
           zIndex: 20,
         }}
       >
-        {/* 1. Scrubber Timeline with Buffer & SponsorBlock Markers */}
+        {/* 1. Scrubber Timeline with Comfortable Touch Drag Hit-Target */}
         <div
           ref={scrubberRef}
-          onClick={(e) => {
+          onPointerDown={(e) => {
+            if (!duration) return;
+            e.stopPropagation();
+            isScrubbingRef.current = true;
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {}
             const rect = e.currentTarget.getBoundingClientRect();
-            const pos = (e.clientX - rect.left) / rect.width;
-            handleSeek(pos * duration);
+            const pos = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            setScrubTime(pos * duration);
+            resetControlsTimer(4000);
+          }}
+          onPointerMove={(e) => {
+            if (!isScrubbingRef.current || !duration) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const pos = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            setScrubTime(pos * duration);
+          }}
+          onPointerUp={(e) => {
+            if (!isScrubbingRef.current) return;
+            isScrubbingRef.current = false;
+            try {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            } catch {}
+            const rect = e.currentTarget.getBoundingClientRect();
+            const pos = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            const target = pos * (duration || 0);
+            setScrubTime(null);
+            handleSeek(target);
+          }}
+          onPointerCancel={() => {
+            isScrubbingRef.current = false;
+            setScrubTime(null);
           }}
           style={{
             position: 'relative',
-            height: '6px',
-            borderRadius: '3px',
-            backgroundColor: 'rgba(255,255,255,0.25)',
+            padding: '10px 0',
+            margin: '-10px 0',
             cursor: 'pointer',
-            transition: 'height 0.15s ease',
+            touchAction: 'none',
           }}
-          onMouseEnter={(e) => (e.currentTarget.style.height = '10px')}
-          onMouseLeave={(e) => (e.currentTarget.style.height = '6px')}
         >
-          {/* Buffered Progress */}
           <div
             style={{
-              position: 'absolute',
-              top: 0,
-              bottom: 0,
-              left: 0,
-              width: `${bufferedPercent}%`,
-              backgroundColor: 'rgba(255,255,255,0.45)',
-              borderRadius: '3px',
-            }}
-          />
-
-          {/* SponsorBlock Segment Markers */}
-          {duration > 0 &&
-            sponsorSegments.map((seg, i) => {
-              const left = (seg.segment[0] / duration) * 100;
-              const segWidth = ((seg.segment[1] - seg.segment[0]) / duration) * 100;
-              const color = (SPONSOR_CATEGORY_COLORS as any)[seg.category] || '#00d26a';
-              return (
-                <div
-                  key={i}
-                  title={`Skip ${seg.category}`}
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    bottom: 0,
-                    left: `${left}%`,
-                    width: `${segWidth}%`,
-                    backgroundColor: color,
-                    zIndex: 2,
-                    opacity: 0.85,
-                  }}
-                />
-              );
-            })}
-
-          {/* Current Played Progress */}
-          <div
-            style={{
-              position: 'absolute',
-              top: 0,
-              bottom: 0,
-              left: 0,
-              width: `${progressPercent}%`,
-              backgroundColor: 'var(--yt-brand-red, #ff0000)',
-              borderRadius: '3px',
-              zIndex: 3,
+              position: 'relative',
+              height: scrubTime !== null ? '8px' : '5px',
+              borderRadius: '4px',
+              backgroundColor: 'rgba(255,255,255,0.25)',
+              transition: 'height 0.12s ease',
             }}
           >
-            {/* Scrubber Knob */}
+            {/* Buffered Progress */}
             <div
               style={{
                 position: 'absolute',
-                right: '-6px',
-                top: '50%',
-                transform: 'translateY(-50%)',
-                width: '12px',
-                height: '12px',
-                borderRadius: '50%',
-                backgroundColor: 'var(--yt-brand-red, #ff0000)',
-                boxShadow: '0 0 6px rgba(0,0,0,0.5)',
+                top: 0,
+                bottom: 0,
+                left: 0,
+                width: `${bufferedPercent}%`,
+                backgroundColor: 'rgba(255,255,255,0.45)',
+                borderRadius: '4px',
               }}
             />
+
+            {/* SponsorBlock Segment Markers */}
+            {duration > 0 &&
+              sponsorSegments.map((seg, i) => {
+                const left = (seg.segment[0] / duration) * 100;
+                const segWidth = ((seg.segment[1] - seg.segment[0]) / duration) * 100;
+                const color = (SPONSOR_CATEGORY_COLORS as any)[seg.category] || '#00d26a';
+                return (
+                  <div
+                    key={i}
+                    title={`Skip ${seg.category}`}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      bottom: 0,
+                      left: `${left}%`,
+                      width: `${segWidth}%`,
+                      backgroundColor: color,
+                      zIndex: 2,
+                      opacity: 0.85,
+                    }}
+                  />
+                );
+              })}
+
+            {/* Current Played Progress */}
+            <div
+              style={{
+                position: 'absolute',
+                top: 0,
+                bottom: 0,
+                left: 0,
+                width: `${progressPercent}%`,
+                backgroundColor: 'var(--kv-accent, #D70015)',
+                borderRadius: '4px',
+                zIndex: 3,
+              }}
+            >
+              {/* Scrubber Knob */}
+              <div
+                style={{
+                  position: 'absolute',
+                  right: '-7px',
+                  top: '50%',
+                  transform: `translateY(-50%) scale(${scrubTime !== null ? 1.25 : 1})`,
+                  width: '14px',
+                  height: '14px',
+                  borderRadius: '50%',
+                  backgroundColor: 'var(--kv-accent, #D70015)',
+                  boxShadow: '0 0 8px rgba(0,0,0,0.6)',
+                  transition: 'transform 0.12s ease',
+                }}
+              />
+            </div>
           </div>
         </div>
 
@@ -3252,8 +3414,8 @@ export default function MaterialiousPlayer({
             </div>
 
             {/* Time Display */}
-            <div className="player-time-display" style={{ fontSize: '13px', color: '#ffffff', fontWeight: 500, marginLeft: '6px', whiteSpace: 'nowrap' }}>
-              <span>{formatTime(currentTime)}</span>
+            <div className="player-time-display" style={{ fontSize: '13px', color: '#ffffff', fontWeight: 500, marginLeft: '6px', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+              <span>{formatTime(displayTime)}</span>
               <span style={{ margin: '0 3px', opacity: 0.7 }}>/</span>
               <span style={{ opacity: 0.7 }}>{formatTime(duration)}</span>
             </div>
@@ -3776,45 +3938,50 @@ export default function MaterialiousPlayer({
             padding: 14px 14px 20px !important;
             box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.85) !important;
           }
-          /* Hide non-essential player buttons on mobile */
-          .player-volume-slider,
-          .player-pip-btn,
-          .player-prev-btn,
-          .player-next-btn,
-          .player-loop-btn,
-          .player-fullscreen-btn,
-          .player-quality-pill,
-          .player-captions-btn {
-            display: none !important;
+          /* Mobile phone & foldable cover: compact essentials (Play, Mute, Time, Settings, Fullscreen) */
+          @media (max-width: 639px) {
+            .player-bottom-bar {
+              padding: 10px 10px 8px !important;
+              gap: 6px !important;
+            }
+            .player-bottom-bar-left .player-prev-btn,
+            .player-bottom-bar-left .player-next-btn,
+            .player-bottom-bar-left .player-volume-slider,
+            .player-bottom-bar-right .player-loop-btn,
+            .player-bottom-bar-right .player-pip-btn,
+            .player-bottom-bar-right .player-quality-pill,
+            .player-bottom-bar-right .player-captions-btn {
+              display: none !important;
+            }
+            .player-bottom-bar-left {
+              gap: 2px !important;
+              min-width: 0 !important;
+            }
+            .player-bottom-bar-right {
+              gap: 2px !important;
+              flex-shrink: 0 !important;
+            }
+            .player-time-display {
+              font-size: 11px !important;
+              margin-left: 2px !important;
+            }
+            .player-bottom-bar-left button,
+            .player-bottom-bar-right button {
+              padding: 5px !important;
+              min-width: 30px !important;
+              min-height: 30px !important;
+              align-items: center !important;
+              justify-content: center !important;
+            }
           }
-          .player-bottom-bar-left {
-            gap: 2px !important;
+        }
+        @media (max-width: 420px) {
+          .player-bottom-bar {
+            padding: 8px 8px 6px !important;
           }
+          .player-bottom-bar-left,
           .player-bottom-bar-right {
-            gap: 4px !important;
-          }
-          .player-time-display {
-            font-size: 11px !important;
-            margin-left: 2px !important;
-          }
-          .player-bottom-bar-left button,
-          .player-bottom-bar-right button {
-            padding: 6px !important;
-            min-width: 32px !important;
-            min-height: 32px !important;
-            display: flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-          }
-          /* Re-hide the ones we explicitly hid (the generic button rule above forces display:flex) */
-          .player-prev-btn,
-          .player-next-btn,
-          .player-loop-btn,
-          .player-fullscreen-btn,
-          .player-pip-btn,
-          .player-quality-pill,
-          .player-captions-btn {
-            display: none !important;
+            gap: 1px !important;
           }
         }
 
