@@ -26,7 +26,9 @@ export default function PersistentPlayer() {
   } = usePlayer();
   const pathname = usePathname();
   const hostRef = useRef<HTMLDivElement>(null);
+  const observedSlotRef = useRef<HTMLElement | null>(null);
   const [slotRect, setSlotRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
+  const [isTheaterSlot, setIsTheaterSlot] = useState(false);
 
   const isWatchPage = pathname === '/watch';
   const hasVideo = Boolean(currentVideo?.id);
@@ -38,10 +40,12 @@ export default function PersistentPlayer() {
   const updateSlotRect = useCallback(() => {
     if (!showFull) {
       setSlotRect(null);
+      setIsTheaterSlot(false);
       return;
     }
     const slot = document.getElementById('watch-player-slot') || document.getElementById('watch-player-mount');
     if (slot) {
+      setIsTheaterSlot(slot.dataset.theater === 'true');
       const rect = slot.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
         const newRect = {
@@ -81,28 +85,77 @@ export default function PersistentPlayer() {
       rafId = requestAnimationFrame(track);
       return () => cancelAnimationFrame(rafId);
     } else {
+      observedSlotRef.current = null;
       setSlotRect(null);
+      setIsTheaterSlot(false);
     }
   }, [showFull, pathname, updateSlotRect]);
 
   useEffect(() => {
     if (!showFull) return;
+
+    let ro: ResizeObserver | null = null;
+    let slotSyncRaf = 0;
+
+    const bindSlotObserver = () => {
+      const slot = document.getElementById('watch-player-slot') || document.getElementById('watch-player-mount');
+      if (slot && slot !== observedSlotRef.current) {
+        if (ro) {
+          ro.disconnect();
+          ro = null;
+        }
+        observedSlotRef.current = slot;
+        if (typeof ResizeObserver !== 'undefined') {
+          ro = new ResizeObserver(() => updateSlotRect());
+          ro.observe(slot);
+          const container = slot.closest('.watch-page-container');
+          if (container) ro.observe(container);
+        }
+      }
+      if (slot) updateSlotRect();
+    };
+
+    const startSyncBurst = () => {
+      if (slotSyncRaf) cancelAnimationFrame(slotSyncRaf);
+      const start = performance.now();
+      const step = () => {
+        bindSlotObserver();
+        updateSlotRect();
+        if (performance.now() - start < 320) {
+          slotSyncRaf = requestAnimationFrame(step);
+        } else {
+          slotSyncRaf = 0;
+        }
+      };
+      slotSyncRaf = requestAnimationFrame(step);
+    };
+
+    bindSlotObserver();
+
+    let mo: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined') {
+      mo = new MutationObserver(() => {
+        bindSlotObserver();
+      });
+      mo.observe(document.body, { childList: true, subtree: true });
+    }
+
     window.addEventListener('resize', updateSlotRect);
     window.addEventListener('orientationchange', updateSlotRect);
     window.addEventListener('scroll', updateSlotRect, { passive: true });
-
-    const slot = document.getElementById('watch-player-slot') || document.getElementById('watch-player-mount');
-    let ro: ResizeObserver | null = null;
-    if (slot && typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(() => updateSlotRect());
-      ro.observe(slot);
-    }
+    window.addEventListener('kv-player-slot-change', startSyncBurst);
+    document.addEventListener('transitionend', updateSlotRect, true);
 
     return () => {
       window.removeEventListener('resize', updateSlotRect);
       window.removeEventListener('orientationchange', updateSlotRect);
       window.removeEventListener('scroll', updateSlotRect);
+      window.removeEventListener('kv-player-slot-change', startSyncBurst);
+      document.removeEventListener('transitionend', updateSlotRect, true);
+      if (slotSyncRaf) cancelAnimationFrame(slotSyncRaf);
+      if (mo) mo.disconnect();
       if (ro) ro.disconnect();
+      observedSlotRef.current = null;
     };
   }, [showFull, updateSlotRect]);
 
@@ -118,7 +171,7 @@ export default function PersistentPlayer() {
         pointerEvents: 'auto',
         visibility: 'visible',
         opacity: 1,
-        borderRadius: '16px',
+        borderRadius: isTheaterSlot ? '0px' : '16px',
         overflow: 'hidden',
         transition: 'opacity 0.15s ease',
       };

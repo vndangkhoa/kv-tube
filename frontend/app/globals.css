@@ -1414,7 +1414,7 @@
 }
 
 .yt-sidebar-scrollable {
-  padding: 8px 8px 12px;
+  padding: 6px 8px 14px;
 }
 
 .yt-sidebar-section {
@@ -1427,7 +1427,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 12px 4px;
+  padding: 5px 12px 3px;
   font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
@@ -1444,7 +1444,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 12px;
+  padding: 7px 12px;
   border-radius: 12px;
   font-size: 14px;
   font-weight: 500;
@@ -1527,14 +1527,14 @@
 .yt-sidebar-divider {
   height: 1px;
   background-color: var(--kv-border);
-  margin: 10px 8px;
+  margin: 7px 8px;
 }
 
 .yt-sidebar-footer {
-  padding: 6px 12px 10px;
-  font-size: 12px;
+  padding: 4px 12px 10px;
+  font-size: 11px;
   color: var(--kv-text-tertiary);
-  line-height: 1.5;
+  line-height: 1.45;
 }
 
 .yt-footer-links {
@@ -1623,8 +1623,7 @@
 }
 
 .yt-main-content.shorts-mode {
-  margin-top: 0 !important;
-  min-height: 100dvh !important;
+  min-height: calc(100dvh - var(--kv-header-height));
 }
 
 /* Visibility Helpers (Desktop >=1024px vs Tablet 640-1023px vs Mobile <640px) */
@@ -2186,6 +2185,13 @@
   color: var(--kv-text-tertiary);
   margin-top: 2px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.yt-card-meta-line > span {
+  white-space: nowrap;
 }
 
 .yt-card-menu-container {
@@ -2789,7 +2795,7 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
 }
@@ -2800,7 +2806,7 @@
   gap: 12px;
   min-width: 0;
   overflow: hidden;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
 }
 
 .watch-actions-scroll-strip {
@@ -3411,6 +3417,10 @@
     max-width: 100%;
   }
 
+  .watch-channel-link {
+    flex: 1 1 auto;
+  }
+
   .watch-sub-btn {
     flex-shrink: 0;
   }
@@ -3496,6 +3506,8 @@
   }
 
   .yt-main-content.shorts-mode {
+    margin-top: 0 !important;
+    min-height: 100dvh !important;
     padding-bottom: 0 !important;
   }
 

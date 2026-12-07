@@ -1554,6 +1554,10 @@ export default function ClientWatchPage() {
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, []);
 
+    useEffect(() => {
+        window.dispatchEvent(new Event('kv-player-slot-change'));
+    }, [activeRightTab, wideMode, isMobile]);
+
     // Scroll to top when video changes or page loads
     useEffect(() => {
         window.scrollTo({ top: 0, behavior: 'instant' });
@@ -1937,7 +1941,7 @@ export default function ClientWatchPage() {
             {wideMode && (
                 <div style={{ width: '100%', backgroundColor: '#000000', display: 'flex', justifyContent: 'center' }}>
                     <div style={{ width: '100%', maxWidth: '1750px', aspectRatio: '16/9', maxHeight: 'calc(100vh - 169px)', position: 'relative' }}>
-                        <div id="watch-player-slot" style={{ width: '100%', height: '100%' }} />
+                        <div id="watch-player-slot" data-theater="true" style={{ width: '100%', height: '100%' }} />
                     </div>
                 </div>
             )}
@@ -1961,6 +1965,7 @@ export default function ClientWatchPage() {
                             position: 'relative',
                             width: '100%',
                             aspectRatio: '16/9',
+                            maxHeight: isMobile ? undefined : 'calc(100dvh - 208px)',
                             backgroundColor: '#000000',
                             borderRadius: '16px',
                             overflow: 'hidden',

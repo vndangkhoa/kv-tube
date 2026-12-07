@@ -2439,9 +2439,9 @@ export default function MaterialiousPlayer({
           : {
               position: 'relative',
               width: '100%',
-              aspectRatio: '16/9',
+              height: '100%',
               backgroundColor: '#000000',
-              borderRadius: isFullscreen ? '0' : '16px',
+              borderRadius: isFullscreen ? '0' : 'inherit',
               overflow: 'hidden',
               boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
               cursor: showControls || !isPlaying || showSettings ? 'default' : 'none',
