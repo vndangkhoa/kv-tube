@@ -210,7 +210,7 @@ export default function ChannelPage({ params }: { params: Promise<{ id: string }
     : '';
 
   return (
-    <div style={{ maxWidth: '1760px', margin: '0 auto', paddingBottom: '72px' }}>
+    <div style={{ width: '100%', paddingBottom: '72px' }}>
       {/* Banner */}
       {bannerUrl && (
         <div className="channel-banner" style={{ position: 'relative' }}>
@@ -230,7 +230,7 @@ export default function ChannelPage({ params }: { params: Promise<{ id: string }
       )}
 
       {/* Channel Header Info */}
-      <div className="channel-header" style={{ maxWidth: '1440px', margin: '20px auto 0', padding: '0 24px' }}>
+      <div className="channel-header" style={{ margin: '20px 0 0', padding: '0 24px' }}>
         <div
           style={{
             display: 'flex',
@@ -404,7 +404,7 @@ export default function ChannelPage({ params }: { params: Promise<{ id: string }
       </div>
 
       {/* Tab Content Display */}
-      <div style={{ maxWidth: '1440px', margin: '0 auto', padding: '20px 24px 0' }}>
+      <div style={{ width: '100%', padding: '20px 24px 0' }}>
         {tabLoading ? (
           <div style={{ padding: '40px 0', display: 'flex', justifyContent: 'center' }}>
             <LoadingSpinner text={`Fetching ${activeTab}...`} />

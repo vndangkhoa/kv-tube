@@ -1940,16 +1940,15 @@ export default function ClientWatchPage() {
             {/* YouTube Theater Mode Top Player Banner */}
             {wideMode && (
                 <div style={{ width: '100%', backgroundColor: '#000000', display: 'flex', justifyContent: 'center' }}>
-                    <div style={{ width: '100%', maxWidth: '1750px', aspectRatio: '16/9', maxHeight: 'calc(100vh - 169px)', position: 'relative' }}>
+                    <div style={{ width: '100%', aspectRatio: '16/9', maxHeight: 'calc(100vh - 169px)', position: 'relative' }}>
                         <div id="watch-player-slot" data-theater="true" style={{ width: '100%', height: '100%' }} />
                     </div>
                 </div>
             )}
 
             <div className="watch-page-container" style={{ 
-                maxWidth: '1840px', 
                 width: '100%',
-                margin: '0 auto',
+                margin: 0,
                 padding: isMobile ? '0 12px 80px' : '20px 24px',
                 display: 'grid',
                 gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : (activeRightTab ? 'minmax(0, 1fr) 474px' : 'minmax(0, 1fr) 74px'),

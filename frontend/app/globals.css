@@ -296,8 +296,8 @@
 /* ===== SHARED APPLE HIG PAGE PRIMITIVES ===== */
 
 .kv-page {
-  max-width: 1760px;
-  margin: 0 auto;
+  max-width: none;
+  margin: 0;
   padding: 20px 24px 80px;
   width: 100%;
   min-width: 0;
@@ -1847,8 +1847,9 @@
 /* ===== HOME PAGE & TOPIC CHIPS (OPAQUE CONTENT LAYER) ===== */
 
 .home-page-container {
-  max-width: 2040px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: none;
+  margin: 0;
   padding: 0 24px 80px;
 }
 
@@ -2598,8 +2599,9 @@
 /* ===== CHANNEL PAGE ===== */
 
 .channel-banner {
-  max-width: 1440px;
-  margin: 16px auto 0;
+  width: 100%;
+  max-width: none;
+  margin: 16px 0 0;
   padding: 0 24px;
 }
 
@@ -2615,8 +2617,9 @@
 }
 
 .channel-header {
-  max-width: 1440px;
-  margin: 22px auto 0;
+  width: 100%;
+  max-width: none;
+  margin: 22px 0 0;
   padding: 0 24px;
   display: flex;
   align-items: center;
@@ -2699,8 +2702,9 @@
 
 .channel-tabs {
   border-bottom: 1px solid var(--kv-border);
-  margin: 20px auto 0;
-  max-width: 1440px;
+  margin: 20px 0 0;
+  max-width: none;
+  width: 100%;
 }
 
 .channel-tabs-inner {
@@ -2745,15 +2749,17 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 24px 18px;
   padding: 24px 24px 0;
-  max-width: 1440px;
-  margin: 0 auto;
+  max-width: none;
+  margin: 0;
+  width: 100%;
 }
 
 /* ===== WATCH PAGE (CINEMA OBSIDIAN + ADAPTIVE INSPECTOR) ===== */
 
 .watch-page-container {
-  max-width: 1860px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: none;
+  margin: 0;
 }
 
 .watch-main {
@@ -3021,8 +3027,9 @@
 /* ===== SETTINGS (APPLE SYSTEM SETTINGS LAYOUT) ===== */
 
 .yt-settings-page-wrapper {
-  max-width: 1200px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: none;
+  margin: 0;
   padding: 28px 24px 80px;
   display: flex;
   gap: 32px;
@@ -3078,7 +3085,7 @@
 .yt-settings-main-pane {
   flex: 1;
   min-width: 0;
-  max-width: 820px;
+  max-width: 980px;
 }
 
 .yt-settings-pane-header {
@@ -3331,10 +3338,30 @@
    - Compact Height Landscape (max-height: 520px): vertical leading dock rail (iPhone Duo)
    ========================================================================== */
 
-@media (min-width: 1800px) {
+@media (min-width: 2800px) {
+  .home-video-grid,
+  .channel-video-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 2240px) and (max-width: 2799px) {
+  .home-video-grid,
+  .channel-video-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .yt-shorts-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1800px) and (max-width: 2239px) {
   .home-video-grid,
   .channel-video-grid {
     grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .yt-shorts-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 
