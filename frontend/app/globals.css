@@ -3343,6 +3343,9 @@
   .channel-video-grid {
     grid-template-columns: repeat(7, minmax(0, 1fr));
   }
+  .yt-shorts-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
 }
 
 @media (min-width: 2240px) and (max-width: 2799px) {

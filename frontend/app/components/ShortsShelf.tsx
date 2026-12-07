@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { ShortsIcon } from '../icons';
+import { useResponsiveGridCols } from '../hooks/useResponsiveGridCols';
 import { IoEllipsisVertical, IoChevronDown } from 'react-icons/io5';
 
 export interface ShortItem {
@@ -28,6 +29,7 @@ interface ShortsShelfProps {
 }
 
 export default function ShortsShelf({ shorts, loading = false }: ShortsShelfProps) {
+  const { shortsCols } = useResponsiveGridCols();
   const [expanded, setExpanded] = useState(false);
 
   if (loading && (!shorts || shorts.length === 0)) {
@@ -40,7 +42,7 @@ export default function ShortsShelf({ shorts, loading = false }: ShortsShelfProp
           </div>
         </div>
         <div className="yt-shorts-grid">
-          {Array.from({ length: 5 }).map((_, i) => (
+          {Array.from({ length: shortsCols }).map((_, i) => (
             <div key={i} className="yt-short-card">
               <div className="yt-short-thumb-wrapper skeleton" />
             </div>
@@ -55,8 +57,8 @@ export default function ShortsShelf({ shorts, loading = false }: ShortsShelfProp
   }
 
   const allItems = shorts;
-  const items = allItems.slice(0, expanded ? 10 : 5);
-  const canExpand = allItems.length > 5;
+  const items = allItems.slice(0, expanded ? shortsCols * 2 : shortsCols);
+  const canExpand = allItems.length > shortsCols;
 
   return (
     <div className="yt-shorts-shelf-container">

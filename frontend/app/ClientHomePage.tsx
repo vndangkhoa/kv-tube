@@ -13,6 +13,7 @@ import { categoryQuery, getRegionContent } from './regionContent';
 import { searchVideosClient } from './clientActions';
 import { formatRelativeTime, proxiedImageUrl, isShortVideo } from './utils';
 import { getHistory, HistoryItem } from './storage';
+import { useResponsiveGridCols } from './hooks/useResponsiveGridCols';
 import { IoChevronBack, IoChevronForward, IoChevronDown } from 'react-icons/io5';
 
 const CATEGORY_TOPIC_MAP: Record<string, string[]> = {
@@ -285,6 +286,7 @@ function setCachedHomeFeed(categoryId: string, regionCode: string, videos: Video
 }
 
 export default function ClientHomePage() {
+  const { videoCols } = useResponsiveGridCols();
   const searchParams = useSearchParams();
   const categoryParam = searchParams.get('category') || 'All';
   const [videos, setVideos] = useState<VideoData[]>([]);
@@ -366,7 +368,7 @@ export default function ClientHomePage() {
     setClusterLoading(true);
 
     const timer = setTimeout(() => {
-      searchVideosClient(activeSubTopic, 9, 'low')
+      searchVideosClient(activeSubTopic, 14, 'low')
         .then((items) => {
           if (!cancelled) {
             setClusterVideos(items || []);
@@ -461,7 +463,7 @@ export default function ClientHomePage() {
   // Fetch real YouTube Shorts for the home Shorts shelf (session-cached + authentic sequence API first)
   useEffect(() => {
     let cancelled = false;
-    const cacheKey = `kv_home_shorts_v3_${regionCode}`;
+    const cacheKey = `kv_home_shorts_v4_${regionCode}`;
     let hasCached = false;
     try {
       const cached = sessionStorage.getItem(cacheKey);
@@ -490,7 +492,7 @@ export default function ClientHomePage() {
             const data = await res.json();
             if (Array.isArray(data.shorts) && data.shorts.length > 0) {
               fromAuthenticFeed = true;
-              mapped = data.shorts.slice(0, 10).map((s: any, i: number) => ({
+              mapped = data.shorts.slice(0, 16).map((s: any, i: number) => ({
                 id: s.id,
                 title: s.title || 'YouTube Short',
                 uploader: s.uploader || '',
@@ -525,7 +527,7 @@ export default function ClientHomePage() {
               );
             });
 
-            mapped = strictShorts.slice(0, 10).map((v: any, i: number) => {
+            mapped = strictShorts.slice(0, 16).map((v: any, i: number) => {
               const vidId = v.videoId || v.id;
               return {
                 id: vidId,
@@ -920,7 +922,7 @@ export default function ClientHomePage() {
 
           {/* Row 1: Top video cards (first 2 cards elevated for LCP) */}
           <div className="home-video-grid">
-            {videos.slice(0, 3).map((v, idx) => (
+            {videos.slice(0, videoCols).map((v, idx) => (
               <VideoCard key={v.id} video={v} priority={idx < 2} />
             ))}
           </div>
@@ -939,7 +941,7 @@ export default function ClientHomePage() {
               {/* Row 2: Cluster video cards */}
               <div className="home-video-grid">
                 {clusterLoading || !activeSubTopic ? (
-                  Array.from({ length: 3 }).map((_, i) => (
+                  Array.from({ length: videoCols }).map((_, i) => (
                     <div key={`cluster-skel-${i}`} className="yt-skeleton-card">
                       <div className="yt-skeleton-thumb" />
                       <div className="yt-skeleton-meta">
@@ -952,18 +954,18 @@ export default function ClientHomePage() {
                     </div>
                   ))
                 ) : clusterVideos.length > 0 ? (
-                  clusterVideos.slice(0, showClusterExpanded ? 6 : 3).map((v) => (
+                  clusterVideos.slice(0, showClusterExpanded ? videoCols * 2 : videoCols).map((v) => (
                     <VideoCard key={`cluster-${v.id}`} video={v} />
                   ))
                 ) : (
-                  videos.slice(3, 6).map((v) => (
+                  videos.slice(videoCols, videoCols * 2).map((v) => (
                     <VideoCard key={`cluster-fallback-${v.id}`} video={v} />
                   ))
                 )}
               </div>
 
               {/* Inline Show More Cluster Divider */}
-              {(clusterVideos.length > 3 || (!clusterLoading && videos.length > 6)) && (
+              {(clusterVideos.length > videoCols || (!clusterLoading && videos.length > videoCols * 2)) && (
                 <div className="yt-cluster-divider">
                   <div className="yt-cluster-line" />
                   <button
@@ -991,7 +993,7 @@ export default function ClientHomePage() {
 
           {/* Row 3 onwards: Regular video cards (offscreen cards use content-visibility: auto) */}
           <div className="home-video-grid">
-            {videos.slice(3).map((v, idx) => (
+            {videos.slice(videoCols).map((v, idx) => (
               <VideoCard key={v.id} video={v} deferred={idx >= 6} />
             ))}
           </div>

@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import VideoCard from './VideoCard';
 import { VideoData } from '@/app/constants';
 import { HistoryItem } from '@/app/storage';
+import { useResponsiveGridCols } from '@/app/hooks/useResponsiveGridCols';
 import {
   IoSparkles,
   IoRefreshOutline,
@@ -23,6 +24,7 @@ export default function SmartSuggestionsShelf({
   historyItems,
   onHideShelf,
 }: SmartSuggestionsShelfProps) {
+  const { videoCols } = useResponsiveGridCols();
   const [suggestions, setSuggestions] = useState<VideoData[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -62,7 +64,7 @@ export default function SmartSuggestionsShelf({
       const excludeIds = historyItems.slice(0, 25).map((h) => h.videoId).join(',');
 
       const res = await fetch(
-        `/api/suggestions?seeds=${encodeURIComponent(seedIds)}&exclude=${encodeURIComponent(excludeIds)}&limit=12`,
+        `/api/suggestions?seeds=${encodeURIComponent(seedIds)}&exclude=${encodeURIComponent(excludeIds)}&limit=14`,
         {
           signal: AbortSignal.timeout(6000),
           priority: 'low',
@@ -237,7 +239,7 @@ export default function SmartSuggestionsShelf({
       {/* Video Cards Grid */}
       <div className="home-video-grid">
         {loading ? (
-          Array.from({ length: 3 }).map((_, i) => (
+          Array.from({ length: videoCols }).map((_, i) => (
             <div key={`smart-skel-${i}`} className="yt-skeleton-card">
               <div className="yt-skeleton-thumb" />
               <div className="yt-skeleton-meta">
@@ -250,14 +252,14 @@ export default function SmartSuggestionsShelf({
             </div>
           ))
         ) : (
-          displayedVideos.slice(0, showExpanded ? 6 : 3).map((v) => (
+          displayedVideos.slice(0, showExpanded ? videoCols * 2 : videoCols).map((v) => (
             <VideoCard key={`smart-${v.id}`} video={v} />
           ))
         )}
       </div>
 
-      {/* Show more / fewer toggle if more than 3 suggestions */}
-      {!loading && displayedVideos.length > 3 && (
+      {/* Show more / fewer toggle if more than 1 row of suggestions */}
+      {!loading && displayedVideos.length > videoCols && (
         <div className="yt-cluster-divider" style={{ marginTop: '16px' }}>
           <div className="yt-cluster-line" />
           <button

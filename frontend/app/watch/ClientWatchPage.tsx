@@ -1949,10 +1949,10 @@ export default function ClientWatchPage() {
             <div className="watch-page-container" style={{ 
                 width: '100%',
                 margin: 0,
-                padding: isMobile ? '0 12px 80px' : '20px 24px',
+                padding: isMobile ? '0 12px 80px' : '16px 16px 40px',
                 display: 'grid',
-                gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : (activeRightTab ? 'minmax(0, 1fr) 474px' : 'minmax(0, 1fr) 74px'),
-                gap: '24px',
+                gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : (activeRightTab ? 'minmax(0, 1fr) 482px' : 'minmax(0, 1fr) 74px'),
+                gap: isMobile ? '24px' : '16px',
                 boxSizing: 'border-box',
                 transition: 'grid-template-columns 0.2s cubic-bezier(0.05, 0, 0, 1)',
             }}>

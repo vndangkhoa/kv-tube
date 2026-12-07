@@ -1115,8 +1115,9 @@ export default function WatchSidePanel({
       style={{
         display: 'flex',
         flexDirection: 'row',
+        gap: isMobileSheet ? '0px' : activeTab ? '8px' : '0px',
         height: '100%',
-        width: isMobileSheet ? '100%' : activeTab ? '464px' : '64px',
+        width: isMobileSheet ? '100%' : activeTab ? '482px' : '74px',
         transition: 'width 0.2s cubic-bezier(0.05, 0, 0, 1)',
         overflow: 'hidden',
       }}
