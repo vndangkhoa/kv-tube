@@ -46,6 +46,7 @@ import com.kvtube.tv.data.model.TvUpdateInfo
 import com.kvtube.tv.data.repository.TvUpdateManager
 import com.kvtube.tv.player.AudioLanguagePreference
 import com.kvtube.tv.player.TvPlaybackManager
+import com.kvtube.tv.player.TvSmartBuffer
 import com.kvtube.tv.ui.components.KvBrandLockup
 import com.kvtube.tv.ui.components.TvTextField
 import com.kvtube.tv.ui.theme.YTBackground
@@ -67,7 +68,7 @@ import kotlinx.coroutines.launch
 
 private enum class SettingsSection(val title: String, val subtitle: String, val icon: ImageVector) {
     Connection("Connection", "Server, sign-in, pairing", Icons.Filled.Link),
-    Playback("Playback", "Audio language & defaults", Icons.Filled.Tune),
+    Playback("Playback", "Video quality, audio & defaults", Icons.Filled.Tune),
     Updates("Updates", "App version & self-update", Icons.Filled.SystemUpdate),
 }
 
@@ -80,6 +81,7 @@ fun SettingsScreen() {
     val tvPrefs = remember { TvPrefs(ctx) }
     val playbackManager = remember { TvPlaybackManager.getInstance(ctx) }
     val audioPref by playbackManager.audioPreference.collectAsState()
+    val videoQuality by playbackManager.targetQualityHeight.collectAsState()
 
     var section by remember { mutableStateOf(SettingsSection.Connection) }
     val connectionMenuFocus = remember { FocusRequester() }
@@ -288,6 +290,32 @@ fun SettingsScreen() {
                     }
 
                     SettingsSection.Playback -> {
+                        PanelTitle("Video quality & smart buffer")
+                        Text(
+                            text = "Lock a resolution with a deeper smart buffer so quality stops switching mid-video, or keep Auto for stable adaptive streaming.",
+                            color = YTTextSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        TvSmartBuffer.SUPPORTED_HEIGHTS.forEach { height ->
+                            val isSelected = videoQuality == height
+                            SettingsRow(
+                                title = TvSmartBuffer.labelForHeight(height),
+                                subtitle = TvSmartBuffer.subtitleForHeight(height),
+                                value = if (isSelected) "Active ✓" else "",
+                                highlightValue = isSelected,
+                                leftFocusRequester = activeMenuFocus,
+                                onClick = {
+                                    playbackManager.setMaxHeight(height)
+                                    scope.launch {
+                                        tvPrefs.setVideoQuality(height)
+                                        snackbar.showSnackbar("Video quality set to ${TvSmartBuffer.labelForHeight(height)}")
+                                    }
+                                },
+                            )
+                        }
+
+                        Spacer(Modifier.height(8.dp))
                         PanelTitle("Audio language")
                         Text(
                             text = "Choose which audio track KV-Tube selects automatically when videos include multiple languages or AI auto-dubs.",

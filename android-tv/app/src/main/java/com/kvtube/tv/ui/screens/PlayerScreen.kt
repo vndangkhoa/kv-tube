@@ -61,7 +61,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.ui.PlayerView
@@ -83,6 +82,7 @@ import com.kvtube.tv.data.model.TvVideo
 import com.kvtube.tv.player.AudioLanguagePreference
 import com.kvtube.tv.player.TvAudioTrackOption
 import com.kvtube.tv.player.TvPlaybackManager
+import com.kvtube.tv.player.TvSmartBuffer
 import com.kvtube.tv.ui.components.YtChannelAvatar
 import com.kvtube.tv.ui.components.YtTvVideoCard
 import com.kvtube.tv.ui.theme.YTBackground
@@ -120,6 +120,11 @@ fun PlayerScreen(
     val audioTracks by playbackManager.audioTracks.collectAsState()
     val activeAudioTrack by playbackManager.activeAudioTrack.collectAsState()
     val audioPreference by playbackManager.audioPreference.collectAsState()
+    val targetQualityHeight by playbackManager.targetQualityHeight.collectAsState()
+    val activeHeight by playbackManager.activeHeight.collectAsState()
+    val qualityBadge = remember(targetQualityHeight, activeHeight) {
+        TvSmartBuffer.qualityBadgeText(targetQualityHeight, activeHeight)
+    }
 
     var activeVideoId by remember(videoId) { mutableStateOf(videoId.trim()) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -128,6 +133,7 @@ fun PlayerScreen(
     var showControls by remember { mutableStateOf(false) }
     var showRecommendations by remember { mutableStateOf(false) }
     var showAudioPicker by remember { mutableStateOf(false) }
+    var showQualityPicker by remember { mutableStateOf(false) }
     var countdownSeconds by remember { mutableIntStateOf(0) }
     var lastInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -136,17 +142,16 @@ fun PlayerScreen(
     val seekBarFocusRequester = remember { FocusRequester() }
     val upNextFocusRequester = remember { FocusRequester() }
     val audioPickerFocusRequester = remember { FocusRequester() }
+    val qualityPickerFocusRequester = remember { FocusRequester() }
     val errorRetryFocusRequester = remember { FocusRequester() }
     val rootFocusRequester = remember { FocusRequester() }
 
     var playerError by remember { mutableStateOf<String?>(null) }
     var errorListenerRef by remember { mutableStateOf<Player.Listener?>(null) }
-    var qualityBadge by remember { mutableStateOf<String?>(null) }
     var currentCfg by remember { mutableStateOf<PlayerViewModel.PlaybackConfig?>(null) }
     var fallbackIndex by remember { mutableStateOf(0) }
     var fallbackList by remember { mutableStateOf<List<PlayerViewModel.PlaybackConfig>>(emptyList()) }
     var fastDashVideoId by remember { mutableStateOf<String?>(null) }
-    var qualityCap by remember { mutableIntStateOf(playbackManager.maxHeightCap) }
     var triedInnerTubeFallback by remember { mutableStateOf(false) }
 
     fun startFastDash(id: String) {
@@ -154,7 +159,6 @@ fun PlayerScreen(
         if (playbackManager.playDashFast(manifest)) {
             fastDashVideoId = id.trim()
             playerError = null
-            qualityBadge = null
         } else {
             fastDashVideoId = null
         }
@@ -167,6 +171,7 @@ fun PlayerScreen(
         fallbackIndex = 0
         fallbackList = emptyList()
         showAudioPicker = false
+        showQualityPicker = false
         vm.load(clean)
         startFastDash(clean)
     }
@@ -177,6 +182,7 @@ fun PlayerScreen(
         fallbackIndex = 0
         fallbackList = emptyList()
         showAudioPicker = false
+        showQualityPicker = false
         vm.load(activeVideoId, forceRefresh = true)
         startFastDash(activeVideoId)
     }
@@ -184,6 +190,12 @@ fun PlayerScreen(
     BackHandler(enabled = true) {
         when {
             countdownSeconds > 0 -> countdownSeconds = 0
+            showQualityPicker -> {
+                showQualityPicker = false
+                showControls = true
+                lastInteraction = System.currentTimeMillis()
+                try { playButtonFocusRequester.requestFocus() } catch (_: Exception) {}
+            }
             showAudioPicker -> {
                 showAudioPicker = false
                 showControls = true
@@ -220,12 +232,11 @@ fun PlayerScreen(
         playerError = null
         playbackManager.markFastDashEnded()
         fastDashVideoId = null
-        qualityBadge = null
         try {
             exo.stop()
             exo.clearMediaItems()
             playbackManager.prepareForNewVideo()
-            val bestV = vm.bestAdaptiveVideo(v)
+            val bestV = vm.bestAdaptiveVideo(v, playbackManager.maxHeightCap)
             val bestA = vm.bestAdaptiveAudio(v, playbackManager.audioPreference.value)
             val mediaSource = playbackManager.buildMediaSource(ctx, v, cfg, bestV, bestA, vm::bestMime)
             if (mediaSource != null) {
@@ -276,13 +287,6 @@ fun PlayerScreen(
 
     DisposableEffect(exo) {
         val listener = object : Player.Listener {
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                val h = videoSize.height
-                if (h > 0) {
-                    qualityBadge = if (qualityCap == 0) "Auto • ${h}p" else "${h}p"
-                }
-            }
-
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED && state.recommended.isNotEmpty()) {
                     countdownSeconds = 5
@@ -359,13 +363,24 @@ fun PlayerScreen(
 
     LaunchedEffect(exo) {
         var bufferingSince = 0L
+        var stalledSince = 0L
+        var lastBufferedPos = 0L
         while (true) {
             delay(1_000)
             if (exo.playbackState == Player.STATE_BUFFERING && exo.playWhenReady) {
                 val now = android.os.SystemClock.elapsedRealtime()
-                if (bufferingSince == 0L) bufferingSince = now
-                if (now - bufferingSince >= 20_000L) {
+                val buffered = exo.bufferedPosition.coerceAtLeast(0L)
+                if (bufferingSince == 0L) {
+                    bufferingSince = now
+                    stalledSince = now
+                    lastBufferedPos = buffered
+                } else if (buffered >= lastBufferedPos + 250L) {
+                    lastBufferedPos = buffered
+                    stalledSince = now
+                }
+                if (now - stalledSince >= 20_000L || now - bufferingSince >= 45_000L) {
                     bufferingSince = 0L
+                    stalledSince = 0L
                     errorListenerRef?.onPlayerError(
                         ExoPlaybackException.createForSource(
                             java.io.IOException("stalled buffering"),
@@ -375,6 +390,8 @@ fun PlayerScreen(
                 }
             } else {
                 bufferingSince = 0L
+                stalledSince = 0L
+                lastBufferedPos = 0L
             }
         }
     }
@@ -385,6 +402,7 @@ fun PlayerScreen(
             currentPosition = exo.currentPosition.coerceAtLeast(0L)
             duration = exo.duration.coerceAtLeast(0L)
             isPlaying = exo.isPlaying
+            playbackManager.onPlaybackTick(isPlaying)
             val now = System.currentTimeMillis()
             if (now - lastSaved >= 2000L && currentPosition > 0L) {
                 vm.updateProgress(currentPosition, duration)
@@ -394,8 +412,8 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(showControls, showAudioPicker, lastInteraction) {
-        if (showControls && !showAudioPicker) {
+    LaunchedEffect(showControls, showAudioPicker, showQualityPicker, lastInteraction) {
+        if (showControls && !showAudioPicker && !showQualityPicker) {
             delay(4500)
             showControls = false
         }
@@ -417,7 +435,7 @@ fun PlayerScreen(
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(rootFocusRequester)
-            .focusable(enabled = !showControls && !showRecommendations && !showAudioPicker)
+            .focusable(enabled = !showControls && !showRecommendations && !showAudioPicker && !showQualityPicker)
             .onKeyEvent { keyEvent ->
                 if (keyEvent.type == KeyEventType.KeyDown) {
                     lastInteraction = System.currentTimeMillis()
@@ -429,7 +447,7 @@ fun PlayerScreen(
                         try { playButtonFocusRequester.requestFocus() } catch (_: Exception) {}
                         return@onKeyEvent true
                     }
-                    if (!showControls && !showRecommendations && !showAudioPicker) {
+                    if (!showControls && !showRecommendations && !showAudioPicker && !showQualityPicker) {
                         val isNav = when (keyCode) {
                             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
                             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
@@ -555,7 +573,7 @@ fun PlayerScreen(
 
                 // Thumbnail backdrop during initial buffering
                 AnimatedVisibility(
-                    visible = !isPlaying && playerError == null && !showControls && !showAudioPicker,
+                    visible = !isPlaying && playerError == null && !showControls && !showAudioPicker && !showQualityPicker,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.fillMaxSize(),
@@ -580,7 +598,7 @@ fun PlayerScreen(
 
                 // Google YouTube TV 8.03.300 Bottom-Anchored Watch Overlay
                 AnimatedVisibility(
-                    visible = showControls && !showRecommendations && !showAudioPicker,
+                    visible = showControls && !showRecommendations && !showAudioPicker && !showQualityPicker,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.fillMaxSize(),
@@ -592,12 +610,11 @@ fun PlayerScreen(
                         video = state.video,
                         preview = state.preview,
                         qualityBadge = qualityBadge,
-                        qualityCapLabel = if (qualityCap == 0) "Auto" else "${qualityCap}p",
+                        qualityCapLabel = TvSmartBuffer.shortLabel(targetQualityHeight),
                         onCycleQuality = {
-                            val next = when (qualityCap) { 0 -> 1080; 1080 -> 720; 720 -> 480; else -> 0 }
-                            qualityCap = next
-                            playbackManager.setMaxHeight(next)
-                            qualityBadge = if (next == 0) "Auto" else "${next}p max"
+                            lastInteraction = System.currentTimeMillis()
+                            showQualityPicker = true
+                            showControls = false
                         },
                         audioLabel = activeAudioTrack?.shortBadge ?: audioPreference.shortLabel,
                         onOpenAudioPicker = {
@@ -803,6 +820,36 @@ fun PlayerScreen(
                         },
                         onClose = {
                             showAudioPicker = false
+                            showControls = true
+                            lastInteraction = System.currentTimeMillis()
+                            try { playButtonFocusRequester.requestFocus() } catch (_: Exception) {}
+                        },
+                    )
+                }
+
+                // Right-Docked Resolution & Smart Buffer Picker
+                AnimatedVisibility(
+                    visible = showQualityPicker,
+                    enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                    exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    val activeProfile = remember(targetQualityHeight, activeHeight, showQualityPicker) {
+                        playbackManager.loadControl.currentProfile()
+                    }
+                    QualityPickerOverlay(
+                        selectedHeight = targetQualityHeight,
+                        activeHeight = activeHeight,
+                        bufferWindowLabel = "${activeProfile.minBufferMs / 1000}–${activeProfile.maxBufferMs / 1000}s",
+                        firstFocusRequester = qualityPickerFocusRequester,
+                        onSelectHeight = { height ->
+                            playbackManager.setMaxHeight(height)
+                            coroutineScope.launch { tvPrefs.setVideoQuality(height) }
+                            lastInteraction = System.currentTimeMillis()
+                            showQualityPicker = false
+                        },
+                        onClose = {
+                            showQualityPicker = false
                             showControls = true
                             lastInteraction = System.currentTimeMillis()
                             try { playButtonFocusRequester.requestFocus() } catch (_: Exception) {}
@@ -1443,7 +1490,7 @@ private fun AudioPickerOverlay(
                         if (track.bitrate > 0) add("${track.bitrate / 1000} kbps")
                     }.joinToString(" • ").takeIf { it.isNotBlank() }
 
-                    AudioPickerRow(
+                    PickerRow(
                         title = track.displayName,
                         subtitle = subtitle,
                         selected = track.isSelected,
@@ -1469,7 +1516,7 @@ private fun AudioPickerOverlay(
 
                 AudioLanguagePreference.entries.forEachIndexed { idx, pref ->
                     val needsFocus = tracks.isEmpty() && idx == 0
-                    AudioPickerRow(
+                    PickerRow(
                         title = pref.label,
                         subtitle = null,
                         selected = pref == activePreference,
@@ -1484,7 +1531,87 @@ private fun AudioPickerOverlay(
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun AudioPickerRow(
+private fun QualityPickerOverlay(
+    selectedHeight: Int,
+    activeHeight: Int,
+    bufferWindowLabel: String,
+    firstFocusRequester: FocusRequester,
+    onSelectHeight: (Int) -> Unit,
+    onClose: () -> Unit,
+) {
+    LaunchedEffect(Unit) {
+        delay(80)
+        try { firstFocusRequester.requestFocus() } catch (_: Exception) {}
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            .onKeyEvent { keyEvent ->
+                if (keyEvent.type == KeyEventType.KeyDown &&
+                    keyEvent.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                ) {
+                    onClose()
+                    true
+                } else false
+            },
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(end = 36.dp, top = 28.dp, bottom = 28.dp)
+                .width(400.dp)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(20.dp))
+                .background(YTSurfaceElevated.copy(alpha = 0.98f))
+                .border(1.dp, YTBorder, RoundedCornerShape(20.dp))
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column {
+                Text(
+                    text = "Video quality",
+                    color = YTTextPrimary,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+                Text(
+                    text = buildString {
+                        if (activeHeight > 0) append("Playing ${TvSmartBuffer.shortLabel(activeHeight)} • ")
+                        append("Smart buffer $bufferWindowLabel")
+                    },
+                    color = YTTextSecondary,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val activeIdx = TvSmartBuffer.SUPPORTED_HEIGHTS.indexOf(selectedHeight).let { if (it >= 0) it else 0 }
+                TvSmartBuffer.SUPPORTED_HEIGHTS.forEachIndexed { idx, height ->
+                    PickerRow(
+                        title = TvSmartBuffer.labelForHeight(height),
+                        subtitle = TvSmartBuffer.subtitleForHeight(height),
+                        selected = height == selectedHeight,
+                        onClick = { onSelectHeight(height) },
+                        modifier = if (idx == activeIdx) Modifier.focusRequester(firstFocusRequester) else Modifier,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun PickerRow(
     title: String,
     subtitle: String?,
     selected: Boolean,

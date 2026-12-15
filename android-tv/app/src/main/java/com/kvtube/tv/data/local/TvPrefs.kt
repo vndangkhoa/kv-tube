@@ -2,8 +2,10 @@ package com.kvtube.tv.data.local
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kvtube.tv.data.api.ApiClient
+import com.kvtube.tv.player.TvSmartBuffer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -14,6 +16,7 @@ class TvPrefs(private val context: Context) {
         val KEY_TOKEN = stringPreferencesKey("kv_invidious_token")
         val KEY_THEME = stringPreferencesKey("kv_tv_theme") // default | youtube
         val KEY_AUDIO_PREF = stringPreferencesKey("kv_tv_audio_pref") // original | vi | en | device
+        val KEY_VIDEO_QUALITY = intPreferencesKey("kv_tv_video_quality") // 0 = auto, or 480/720/1080/1440/2160
 
         // KV-Tube web gateway (fast video proxy + DASH). The raw Invidious host
         // yt.khoavo.vndns.net stalls on videoplayback, so it is upgraded below.
@@ -43,6 +46,7 @@ class TvPrefs(private val context: Context) {
     val token: Flow<String?> = context.tvDataStore.data.map { it[KEY_TOKEN]?.trim()?.ifBlank { null } }
     val theme: Flow<String> = context.tvDataStore.data.map { it[KEY_THEME] ?: "youtube" }
     val audioPref: Flow<String> = context.tvDataStore.data.map { it[KEY_AUDIO_PREF] ?: "original" }
+    val videoQuality: Flow<Int> = context.tvDataStore.data.map { TvSmartBuffer.normalizeHeight(it[KEY_VIDEO_QUALITY] ?: 0) }
 
     suspend fun setInstanceUrl(url: String) {
         val clean = ApiClient.normalizeInstanceUrl(url)
@@ -70,8 +74,17 @@ class TvPrefs(private val context: Context) {
             .apply()
     }
 
+    suspend fun setVideoQuality(height: Int) {
+        val normalized = TvSmartBuffer.normalizeHeight(height)
+        context.tvDataStore.edit { it[KEY_VIDEO_QUALITY] = normalized }
+        context.getSharedPreferences("kv_tv_playback", Context.MODE_PRIVATE)
+            .edit()
+            .putInt("video_quality_height", normalized)
+            .apply()
+    }
+
     suspend fun bootstrap() {
-        val prefs = context.tvDataStore.data.first()
+        val prefs = ctxDataStoreFirst()
         val rawInst = prefs[KEY_INSTANCE]
         val resolved = resolveInstance(rawInst)
         if (rawInst != null && resolved != rawInst.trim().removeSuffix("/")) {
@@ -88,5 +101,15 @@ class TvPrefs(private val context: Context) {
                 .putString("audio_pref", normalized)
                 .apply()
         }
+        val savedQuality = prefs[KEY_VIDEO_QUALITY]
+        if (savedQuality != null) {
+            val normalizedQ = TvSmartBuffer.normalizeHeight(savedQuality)
+            context.getSharedPreferences("kv_tv_playback", Context.MODE_PRIVATE)
+                .edit()
+                .putInt("video_quality_height", normalizedQ)
+                .apply()
+        }
     }
+
+    private suspend fun ctxDataStoreFirst() = context.tvDataStore.data.first()
 }

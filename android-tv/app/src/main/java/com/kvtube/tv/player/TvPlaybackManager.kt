@@ -1,7 +1,9 @@
 package com.kvtube.tv.player
 
+import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -13,11 +15,9 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.dash.DashMediaSource
@@ -104,11 +104,28 @@ class TvPlaybackManager private constructor(context: Context) {
         MediaCodecUtil.getDecoderInfos(MimeTypes.VIDEO_AV1, false, false).any { it.hardwareAccelerated }
     }.getOrDefault(false)
 
+    private val hardwareVp9: Boolean = runCatching {
+        MediaCodecUtil.getDecoderInfos(MimeTypes.VIDEO_VP9, false, false).any { it.hardwareAccelerated }
+    }.getOrDefault(false)
+
+    private val deviceMemoryBudgetBytes: Int = runCatching {
+        val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val memClassMb = am?.memoryClass ?: 256
+        ((memClassMb * 1024L * 1024L) / 3L)
+            .coerceIn(TvSmartBuffer.MIN_MEMORY_BUDGET_BYTES.toLong(), 160L * 1024 * 1024)
+            .toInt()
+    }.getOrDefault(96 * 1024 * 1024)
+
     private val _bandwidthMbps = MutableStateFlow(0f)
     val bandwidthMbps: StateFlow<Float> = _bandwidthMbps.asStateFlow()
 
     private val _activeHeight = MutableStateFlow(0)
     val activeHeight: StateFlow<Int> = _activeHeight.asStateFlow()
+
+    private val _targetQualityHeight = MutableStateFlow(
+        TvSmartBuffer.normalizeHeight(prefs.getInt("video_quality_height", 0))
+    )
+    val targetQualityHeight: StateFlow<Int> = _targetQualityHeight.asStateFlow()
 
     private val _audioPreference = MutableStateFlow(
         AudioLanguagePreference.fromKey(prefs.getString("audio_pref", AudioLanguagePreference.ORIGINAL.key))
@@ -123,27 +140,46 @@ class TvPlaybackManager private constructor(context: Context) {
 
     @Volatile private var manualAudioOverrideId: String? = null
     @Volatile private var autoAppliedTrackSignature: String? = null
+    @Volatile private var wasReadyPlaying: Boolean = false
+    @Volatile private var lastSeekAtMs: Long = 0L
+    @Volatile private var smoothPlayingSinceMs: Long = 0L
 
     @Volatile var isFastDashActive: Boolean = false
         private set
 
-    /** 0 = Auto (ABR over the whole ladder); otherwise the max height to allow. */
-    @Volatile var maxHeightCap: Int = 0
-        private set
+    /** 0 = Auto (stable ABR over the whole ladder); otherwise the locked max height. */
+    val maxHeightCap: Int get() = _targetQualityHeight.value
+
+    private fun applyVideoQualityConstraints(height: Int) {
+        val normalized = TvSmartBuffer.normalizeHeight(height)
+        prefs.edit().putInt("video_quality_height", normalized).apply()
+        _targetQualityHeight.value = normalized
+        loadControl.setTargetHeight(normalized)
+
+        val builder = trackSelector.buildUponParameters()
+            .clearVideoSizeConstraints()
+            .clearViewportSizeConstraints()
+            .setAllowVideoMixedMimeTypeAdaptiveness(false)
+            .setExceedVideoConstraintsIfNecessary(true)
+            .setPreferredVideoMimeTypes(
+                *TvSmartBuffer.preferredVideoMimeTypes(normalized, hardwareAv1, hardwareVp9)
+            )
+        if (normalized > 0) {
+            // Lock to the highest available track within the chosen resolution cap so it never ping-pongs.
+            builder.setMaxVideoSize(Int.MAX_VALUE, normalized)
+                .setForceHighestSupportedBitrate(true)
+        } else {
+            builder.setForceHighestSupportedBitrate(false)
+        }
+        trackSelector.setParameters(builder)
+    }
 
     /**
-     * Applies a resolution cap by changing track-selection constraints only —
-     * the source, decoder and surface stay alive, so quality changes are
-     * seamless (no re-buffer, no black frame).
+     * Applies a resolution cap (or 0 for Auto) by updating track-selection
+     * constraints and smart buffer depth without tearing down the media source.
      */
     fun setMaxHeight(cap: Int) {
-        maxHeightCap = cap
-        trackSelector.setParameters(
-            trackSelector.buildUponParameters()
-                .clearVideoSizeConstraints()
-                .setExceedVideoConstraintsIfNecessary(true)
-                .apply { if (cap > 0) setMaxVideoSize(Int.MAX_VALUE, cap) }
-        )
+        applyVideoQualityConstraints(cap)
     }
 
     private fun applyAudioTrackSelectorDefaults(pref: AudioLanguagePreference) {
@@ -179,7 +215,24 @@ class TvPlaybackManager private constructor(context: Context) {
     }
 
     fun prepareForNewVideo() {
+        wasReadyPlaying = false
+        smoothPlayingSinceMs = 0L
+        loadControl.onNewVideo()
         clearAudioTrackStateForNewMedia()
+    }
+
+    fun onPlaybackTick(isPlaying: Boolean) {
+        if (isPlaying) {
+            val now = SystemClock.elapsedRealtime()
+            if (smoothPlayingSinceMs == 0L) {
+                smoothPlayingSinceMs = now
+            } else if (now - smoothPlayingSinceMs >= 60_000L) {
+                smoothPlayingSinceMs = now
+                loadControl.decayRebuffer()
+            }
+        } else {
+            smoothPlayingSinceMs = 0L
+        }
     }
 
     fun selectAudioTrack(option: TvAudioTrackOption) {
@@ -271,47 +324,22 @@ class TvPlaybackManager private constructor(context: Context) {
     val trackSelector: DefaultTrackSelector = DefaultTrackSelector(
         context,
         AdaptiveTrackSelection.Factory(
-            /* minDurationForQualityIncreaseMs = */ 3_000,
-            /* maxDurationForQualityDecreaseMs = */ 12_000,
-            /* minDurationToRetainAfterDiscardMs = */ 12_000,
-            /* bandwidthFraction = */ 0.85f
+            /* minDurationForQualityIncreaseMs = */ 18_000,
+            /* maxDurationForQualityDecreaseMs = */ 8_000,
+            /* minDurationToRetainAfterDiscardMs = */ 20_000,
+            /* bandwidthFraction = */ 0.65f
         )
-    ).apply {
-        setParameters(
-            buildUponParameters()
-                // Adaptive (not "force highest"): resolution follows measured
-                // bandwidth and never exceeds the TV's own panel size.
-                .setForceHighestSupportedBitrate(false)
-                .setAllowVideoMixedMimeTypeAdaptiveness(false)
-                .setExceedVideoConstraintsIfNecessary(true)
-                // AV1 only with a hardware decoder, otherwise universally supported H.264.
-                .setPreferredVideoMimeTypes(
-                    *(if (hardwareAv1) arrayOf(MimeTypes.VIDEO_AV1, MimeTypes.VIDEO_H264)
-                    else arrayOf(MimeTypes.VIDEO_H264))
-                )
-        )
-    }
+    )
+
+    val loadControl: SmartResolutionLoadControl = SmartResolutionLoadControl(
+        bandwidthMeter = bandwidthMeter,
+        deviceMemoryBudgetBytes = deviceMemoryBudgetBytes,
+    )
 
     init {
         applyAudioTrackSelectorDefaults(_audioPreference.value)
+        applyVideoQualityConstraints(_targetQualityHeight.value)
     }
-
-    /**
-     * Tuned buffer thresholds:
-     * - bufferForPlaybackMs = 250: Starts rendering as soon as 0.25s of chunks are loaded (sub-second start).
-     * - bufferForPlaybackAfterRebufferMs = 1000: Recovers quickly if network dips.
-     * - minBufferMs = 10,000 / maxBufferMs = 40,000: Ample headroom without hogging TV RAM.
-     */
-    val loadControl: DefaultLoadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(
-            /* minBufferMs = */ 10_000,
-            /* maxBufferMs = */ 40_000,
-            /* bufferForPlaybackMs = */ 250,
-            /* bufferForPlaybackAfterRebufferMs = */ 1000
-        )
-        .setBackBuffer(20_000, true)
-        .setPrioritizeTimeOverSizeThresholds(true)
-        .build()
 
     val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
         .setBandwidthMeter(bandwidthMeter)
@@ -336,6 +364,46 @@ class TvPlaybackManager private constructor(context: Context) {
                 override fun onTracksChanged(tracks: Tracks) {
                     handleTracksChanged(tracks)
                 }
+
+                override fun onPositionDiscontinuity(
+                    oldPosition: Player.PositionInfo,
+                    newPosition: Player.PositionInfo,
+                    reason: Int,
+                ) {
+                    if (reason == Player.DISCONTINUITY_REASON_SEEK ||
+                        reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+                    ) {
+                        lastSeekAtMs = SystemClock.elapsedRealtime()
+                    }
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying) {
+                        wasReadyPlaying = true
+                    } else {
+                        smoothPlayingSinceMs = 0L
+                    }
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    when (playbackState) {
+                        Player.STATE_READY -> {
+                            if (exo.playWhenReady) wasReadyPlaying = true
+                        }
+                        Player.STATE_BUFFERING -> {
+                            smoothPlayingSinceMs = 0L
+                            val sinceSeek = SystemClock.elapsedRealtime() - lastSeekAtMs
+                            if (wasReadyPlaying && exo.playWhenReady && exo.currentPosition > 1_000L && sinceSeek > 2_000L) {
+                                loadControl.recordRebuffer()
+                            }
+                            wasReadyPlaying = false
+                        }
+                        Player.STATE_IDLE, Player.STATE_ENDED -> {
+                            wasReadyPlaying = false
+                            smoothPlayingSinceMs = 0L
+                        }
+                    }
+                }
             })
             exo.addAnalyticsListener(object : AnalyticsListener {
                 override fun onBandwidthEstimate(
@@ -346,7 +414,7 @@ class TvPlaybackManager private constructor(context: Context) {
                 ) {
                     if (bitrateEstimate <= 0) return
                     _bandwidthMbps.value = bitrateEstimate / 1_000_000f
-                    val now = android.os.SystemClock.elapsedRealtime()
+                    val now = SystemClock.elapsedRealtime()
                     if (now - lastBandwidthPersistAt >= 4_000L) {
                         lastBandwidthPersistAt = now
                         prefs.edit().putLong("bw_bps", bitrateEstimate).apply()
@@ -363,7 +431,7 @@ class TvPlaybackManager private constructor(context: Context) {
         if (manifestUrl.isBlank()) return false
         return try {
             exoStopQuiet()
-            clearAudioTrackStateForNewMedia()
+            prepareForNewVideo()
             val item = MediaItem.Builder()
                 .setUri(manifestUrl)
                 .setMimeType(MimeTypes.APPLICATION_MPD)
@@ -393,7 +461,8 @@ class TvPlaybackManager private constructor(context: Context) {
      */
     fun reset() {
         isFastDashActive = false
-        clearAudioTrackStateForNewMedia()
+        _activeHeight.value = 0
+        prepareForNewVideo()
         try {
             player.stop()
             player.clearMediaItems()
