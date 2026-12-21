@@ -1029,6 +1029,42 @@ export default function MaterialiousPlayer({
     let progressiveFallbackTriggered = false;
     let refreshedManifestOn403 = false;
 
+    async function loadNativeDashFallback(vid: HTMLVideoElement): Promise<boolean> {
+      try {
+        const response = await fetch(
+          `/api/invidious/api/manifest/dash/id/${encodeURIComponent(videoId)}`,
+          { cache: 'no-store' }
+        );
+        if (!response.ok || isCancelled) return false;
+        const xml = new DOMParser().parseFromString(await response.text(), 'application/xml');
+        const tracks = Array.from(xml.getElementsByTagName('Representation')).flatMap((rep) => {
+          const adaptation = rep.parentElement;
+          const mime = rep.getAttribute('mimeType') || adaptation?.getAttribute('mimeType') || '';
+          const codecs = rep.getAttribute('codecs') || adaptation?.getAttribute('codecs') || '';
+          const url = rep.getElementsByTagName('BaseURL')[0]?.textContent?.trim();
+          return url ? [{ url: invidious.proxyUrl(url), mime, codecs, height: Number(rep.getAttribute('height') || 0) }] : [];
+        });
+        const videoTrack = tracks
+          .filter((t) => t.mime === 'video/mp4' && /^avc1/i.test(t.codecs) && t.height <= 720)
+          .sort((a, b) => b.height - a.height)[0];
+        const audioTrack = tracks.find((t) => t.mime === 'audio/mp4' && /^mp4a/i.test(t.codecs));
+        const audio = audioRef.current;
+        if (!videoTrack || !audioTrack || !audio || isCancelled) return false;
+        usingProgressiveRef.current = true;
+        setBestAudioUrl(audioTrack.url);
+        setNeedsSeparateAudio(true);
+        audio.src = audioTrack.url;
+        audio.load();
+        vid.muted = true;
+        vid.src = videoTrack.url;
+        vid.load();
+        if (autoplay) attemptAutoplay(vid);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
     async function fallbackToProgressiveMp4(reason: string, seekTime = 0) {
       const vid = videoRef.current;
       if (isCancelled || progressiveFallbackTriggered || !vid) return;
@@ -1050,6 +1086,7 @@ export default function MaterialiousPlayer({
         (await invidious.getVideo(videoId).catch(() => null));
       if (isCancelled) return;
 
+      if (await loadNativeDashFallback(vid)) return;
       const fStreams = Array.isArray(vData?.formatStreams) ? vData.formatStreams : [];
       const prog = fStreams.find((f: any) => f.url && f.container === 'mp4') || fStreams[0];
       usingProgressiveRef.current = true;
@@ -1402,6 +1439,9 @@ export default function MaterialiousPlayer({
           setIsBuffering(false);
           return;
         }
+
+        if (await loadNativeDashFallback(vid)) return;
+        if (isCancelled) return;
 
         // Invidious Latest Version stream URL fallback
         const itag = formatStreams[0]?.itag || 18;
