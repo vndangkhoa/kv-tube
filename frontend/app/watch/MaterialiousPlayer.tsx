@@ -1029,7 +1029,7 @@ export default function MaterialiousPlayer({
     let progressiveFallbackTriggered = false;
     let refreshedManifestOn403 = false;
 
-    async function loadNativeDashFallback(vid: HTMLVideoElement): Promise<boolean> {
+    async function loadNativeDashFallback(vid: HTMLVideoElement, seekTime = 0): Promise<boolean> {
       try {
         const response = await fetch(
           `/api/invidious/api/manifest/dash/id/${encodeURIComponent(videoId)}`,
@@ -1054,11 +1054,19 @@ export default function MaterialiousPlayer({
         setBestAudioUrl(audioTrack.url);
         setNeedsSeparateAudio(true);
         audio.src = audioTrack.url;
+        if (seekTime > 0) {
+          audio.addEventListener('loadedmetadata', () => {
+            if (!isCancelled && seekTime < audio.duration) audio.currentTime = seekTime;
+          }, { once: true });
+          vid.addEventListener('loadedmetadata', () => {
+            if (!isCancelled && seekTime < vid.duration) vid.currentTime = seekTime;
+          }, { once: true });
+        }
         audio.load();
         vid.muted = true;
         vid.src = videoTrack.url;
         vid.load();
-        if (autoplay) attemptAutoplay(vid);
+        if (autoplayRef.current && !forcePausedRef.current && !userPausedRef.current) attemptAutoplay(vid);
         return true;
       } catch {
         return false;
@@ -1086,7 +1094,7 @@ export default function MaterialiousPlayer({
         (await invidious.getVideo(videoId).catch(() => null));
       if (isCancelled) return;
 
-      if (await loadNativeDashFallback(vid)) return;
+      if (await loadNativeDashFallback(vid, seekTime)) return;
       const fStreams = Array.isArray(vData?.formatStreams) ? vData.formatStreams : [];
       const prog = fStreams.find((f: any) => f.url && f.container === 'mp4') || fStreams[0];
       usingProgressiveRef.current = true;

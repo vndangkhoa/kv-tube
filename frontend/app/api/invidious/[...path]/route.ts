@@ -91,6 +91,8 @@ const PREFIX_CACHE_TTL_MS = 3 * 60 * 1000;
 const MAX_PREFIX_CACHE_ENTRIES = 16;
 const MAX_PREFIX_CACHE_BYTES = 16 * 1024 * 1024;
 const STARTUP_PREWARM_MAX_BPS = 750_000;
+// Direct CDN requests can use a different egress IP than Companion.
+const DIRECT_VIDEO_PROXY = process.env.KVTUBE_DIRECT_VIDEO_PROXY === '1';
 const VIDEOPLAYBACK_POST_BODY = new Uint8Array([0x78, 0]);
 
 type StreamPrefixEntry = {
@@ -584,6 +586,7 @@ function waitForPrefixBytes(
 }
 
 function prewarmDashInitialStreams(dashXml: string, userAgent?: string | null) {
+  if (!DIRECT_VIDEO_PROXY) return;
   try {
     const reps: Array<{
       attrs: string;
@@ -1033,6 +1036,7 @@ async function handleProxy(req: NextRequest, pathParts: string[]) {
 
   // Fast path: single direct POST to googlevideo (cached 302 edge + coalesced init/sidx/segment-1 prefix)
   if (
+    DIRECT_VIDEO_PROXY &&
     /^\/(companion\/)?videoplayback\/?$/.test(subPath) &&
     (req.method === 'GET' || req.method === 'HEAD')
   ) {
@@ -1047,6 +1051,7 @@ async function handleProxy(req: NextRequest, pathParts: string[]) {
 
   // Fast path: cache latest_version 302 params + serve initial prefix directly from googlevideo
   if (
+    DIRECT_VIDEO_PROXY &&
     /^\/(companion\/)?latest_version\/?$/.test(subPath) &&
     (req.method === 'GET' || req.method === 'HEAD')
   ) {
