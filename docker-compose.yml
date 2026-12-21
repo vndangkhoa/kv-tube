@@ -85,7 +85,8 @@ services:
       # Use Companion's native PROXY setting (do NOT set HTTP_PROXY/http_proxy,
       # which causes the built-in /thc healthcheck binary to proxy 0.0.0.0:8282
       # through WARP and mark the container unhealthy).
-      PROXY: http://warp:29083
+      # Keep Companion player and media requests on the same direct egress.
+      # Set PROXY explicitly only when direct YouTube access is unavailable.
       # PR 417 uses visionOS streams without a generated session PO token.
       JOBS_YOUTUBE_SESSION_PO_TOKEN_ENABLED: "false"
       DENO_V8_FLAGS: "--max-old-space-size=384"
