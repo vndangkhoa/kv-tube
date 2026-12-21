@@ -73,7 +73,7 @@ services:
 
   # 2. Invidious Companion (YouTube PO Token & Stream Decryptor over WARP)
   companion:
-    image: quay.io/invidious/invidious-companion:latest
+    image: vndangkhoa/invidious-companion:pr417-kv@sha256:ee6802c655a3400435cab160fb9a07275994560efc02d52b24011098cb83b9b0
     container_name: Invidious-COMPANION
     hostname: companion
     mem_limit: 768m
@@ -86,11 +86,9 @@ services:
       # which causes the built-in /thc healthcheck binary to proxy 0.0.0.0:8282
       # through WARP and mark the container unhealthy).
       PROXY: http://warp:29083
-      # Default (KVTUBE_CUSTOM_PLAYER_REQ=0) runs stock anonymous PO-token WARP
-      # flow + storyboards {} normalization (prevents Invidious video_json.cr crash).
-      # Set KVTUBE_CUSTOM_PLAYER_REQ=1 to enable cookie/SSO WEB_EMBEDDED_PLAYER mode.
-      YT_PLAYER_REQ_LOCATION: "file:///var/tmp/youtubePlayerReq.ts"
-      KVTUBE_CUSTOM_PLAYER_REQ: "${KVTUBE_CUSTOM_PLAYER_REQ:-0}"
+      # PR 417 uses visionOS streams without a generated session PO token.
+      JOBS_YOUTUBE_SESSION_PO_TOKEN_ENABLED: "false"
+      DENO_V8_FLAGS: "--max-old-space-size=384"
     dns:
       - 8.8.8.8
       - 1.1.1.1
@@ -101,7 +99,6 @@ services:
       - /tmp
     volumes:
       - ./data/invidious/companion:/var/tmp:rw
-      - ./companion/youtubePlayerReq.ts:/var/tmp/youtubePlayerReq.ts:ro
     security_opt:
       - no-new-privileges:true
     depends_on:
@@ -113,7 +110,7 @@ services:
 
   # 3. Invidious Core Backend Service
   invidious:
-    image: quay.io/invidious/invidious:master
+    image: quay.io/invidious/invidious:master@sha256:6cbb2623d37d2ccd68b7c146b22c2445b316fb14b0156a2134e4d8916857de25
     container_name: Invidious
     healthcheck:
       test: ["CMD-SHELL", "wget -Y off -q -T 5 -O /dev/null http://127.0.0.1:3000 || exit 1"]
