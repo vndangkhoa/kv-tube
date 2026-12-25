@@ -26,12 +26,10 @@ data class PlayerUiState(
 
 class PlayerViewModel : ViewModel() {
     companion object {
-        // In-memory stream cache so replaying/re-entering is instant 0ms network latency
-        private val videoCache = LruCache<String, InvidiousVideo>(40)
-        private val previewCache = LruCache<String, TvVideo>(80)
-        private val channelPreviewCache = LruCache<String, TvVideo>(80)
-        private val repo = InvidiousRepository()
-        private val prefetchScope = kotlinx.coroutines.CoroutineScope(Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
+        // Bounded in-memory caches sized for low-RAM TVs
+        private val videoCache = LruCache<String, InvidiousVideo>(8)
+        private val previewCache = LruCache<String, TvVideo>(40)
+        private val channelPreviewCache = LruCache<String, TvVideo>(40)
 
         fun getCachedVideo(videoId: String): InvidiousVideo? = videoCache.get(videoId.trim())
 
@@ -50,19 +48,15 @@ class PlayerViewModel : ViewModel() {
 
         fun getChannelPreview(channelId: String): TvVideo? = channelPreviewCache.get(channelId.trim())
 
-        /**
-         * Pre-fetches stream metadata in the background when a card is focused on TV.
-         */
-        fun prefetch(videoId: String) {
-            val id = videoId.trim()
-            if (id.isBlank() || videoCache.get(id) != null) return
-            prefetchScope.launch {
-                try {
-                    val v = repo.video(id)
-                    videoCache.put(id, v)
-                } catch (_: Exception) {}
-            }
+        fun clearCaches() {
+            videoCache.evictAll()
+            previewCache.evictAll()
+            channelPreviewCache.evictAll()
         }
+
+        /** No-op on lightweight TV builds: PlayerScreen starts DASH immediately via playDashFast(). */
+        @Suppress("UNUSED_PARAMETER")
+        fun prefetch(videoId: String) = Unit
     }
 
     private val repo = InvidiousRepository()
@@ -239,11 +233,14 @@ class PlayerViewModel : ViewModel() {
     private fun muxedHeight(f: com.kvtube.tv.data.model.InvidiousFormatStream): Int =
         f.qualityLabel?.filter { it.isDigit() }?.toIntOrNull() ?: f.resolution?.substringAfter("x")?.toIntOrNull() ?: 0
 
-    /** Best adaptive video for maximum resolution or capped up to [maxHeight] (0 = unlimited).
-     *  Within the selected height, prefers highest bitrate and AVC for compatibility. */
+    /**
+     * Best adaptive video respecting optional [maxHeight] and [preferAvcOnly] budget
+     * so low-RAM old TVs pick hardware-friendly H.264 instead of software 4K VP9/AV1.
+     */
     fun bestAdaptiveVideo(
         video: InvidiousVideo,
         maxHeight: Int = 0,
+        preferAvcOnly: Boolean = false,
     ): com.kvtube.tv.data.model.InvidiousAdaptiveFormat? {
         val allVideo = video.adaptiveFormats.filter { it.type.startsWith("video/") && it.url.isNotBlank() }
         if (allVideo.isEmpty()) return null
@@ -256,7 +253,12 @@ class PlayerViewModel : ViewModel() {
         } else {
             allVideo
         }
-        return candidates.sortedWith(
+        val codecPool = if (preferAvcOnly) {
+            candidates.filter { it.type.contains("avc", ignoreCase = true) }.ifEmpty { candidates }
+        } else {
+            candidates
+        }
+        return codecPool.sortedWith(
             compareByDescending<com.kvtube.tv.data.model.InvidiousAdaptiveFormat> { adaptiveVideoHeight(it) }
                 .thenByDescending { it.bitrate?.toIntOrNull() ?: 0 }
                 .thenBy { if (it.type.contains("avc")) 0 else if (it.type.contains("mp4")) 1 else 2 }

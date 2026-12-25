@@ -6,9 +6,9 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.ConnectionPool
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.util.concurrent.TimeUnit
@@ -159,12 +159,29 @@ object ApiClient {
 
     val okHttp: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .connectionPool(ConnectionPool(4, 2, TimeUnit.MINUTES))
         .followRedirects(true)
         .followSslRedirects(true)
         .addInterceptor(authInterceptor)
         .addInterceptor(gatewayInterceptor)
-        .addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC })
+        .build()
+
+    /**
+     * Dedicated OkHttp client for video/audio segment streaming so DASH chunks
+     * never queue behind API calls or Coil thumbnail fetches.
+     */
+    val mediaOkHttp: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .pingInterval(30, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(4, 2, TimeUnit.MINUTES))
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .addInterceptor(authInterceptor)
+        .addInterceptor(gatewayInterceptor)
         .build()
 
     @Volatile private var _api: InvidiousApi? = null

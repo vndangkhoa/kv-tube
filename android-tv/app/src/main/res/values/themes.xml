@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.KTubeTV" parent="@style/Theme.Leanback">
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:backgroundDimEnabled">false</item>
+    <style name="Theme.KTubeTV" parent="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+        <item name="android:windowIsTranslucent">false</item>
+        <item name="android:windowBackground">#FF0F0F0F</item>
+        <item name="android:colorBackground">#FF0F0F0F</item>
+        <item name="android:windowShowWallpaper">false</item>
     </style>
 </resources>

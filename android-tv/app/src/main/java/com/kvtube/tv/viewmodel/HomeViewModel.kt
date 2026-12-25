@@ -9,6 +9,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class HomeUiState(
     val hero: List<TvVideo> = emptyList(),
@@ -21,6 +22,11 @@ data class HomeUiState(
 )
 
 class HomeViewModel : ViewModel() {
+    companion object {
+        private const val MAX_ITEMS_PER_ROW = 12
+        private const val FAST_TIMEOUT_MS = 8_000L
+    }
+
     private val repo = InvidiousRepository()
 
     private val _state = MutableStateFlow(HomeUiState())
@@ -63,69 +69,155 @@ class HomeViewModel : ViewModel() {
         loadJob = viewModelScope.launch {
             _state.value = _state.value.copy(isLoading = true, error = null)
             try {
-                // Fetch fresh data
-                val popular = async { repo.popular() }
-                val music = async { repo.search(com.kvtube.tv.data.VnRegionContent.queryFor("Music"), region = defaultRegion, page = (1..3).random()) }
-                val gaming = async { repo.search(com.kvtube.tv.data.VnRegionContent.queryFor("Gaming"), region = defaultRegion, page = (1..2).random()) }
-                val movies = async { repo.search(com.kvtube.tv.data.VnRegionContent.queryFor("Movies"), region = defaultRegion) }
-                val news = async { repo.search(com.kvtube.tv.data.VnRegionContent.queryFor("News"), region = defaultRegion) }
+                // Stage 1: Instant first paint — only 2 fast requests so splash dismisses immediately.
+                val popularDeferred = async {
+                    withTimeoutOrNull(FAST_TIMEOUT_MS) { runCatching { repo.popular() }.getOrDefault(emptyList()) }.orEmpty()
+                }
+                val musicDeferred = async {
+                    withTimeoutOrNull(FAST_TIMEOUT_MS) {
+                        runCatching {
+                            repo.search(
+                                com.kvtube.tv.data.VnRegionContent.queryFor("Music"),
+                                region = defaultRegion,
+                                page = (1..3).random(),
+                            )
+                        }.getOrDefault(emptyList())
+                    }.orEmpty()
+                }
 
-                val p = popular.await().shuffled()
-                val m = music.await().shuffled()
-                val g = gaming.await().shuffled()
-                val mv = movies.await().shuffled()
-                val n = news.await().shuffled()
+                val p = popularDeferred.await().shuffled()
+                val m = musicDeferred.await().shuffled()
 
-                val history = try { com.kvtube.tv.data.repository.TvHistoryRepository.getInstance().getHistory() } catch (_: Exception) { emptyList() }
-                val seedIds = history.take(4).map { it.videoId }.filter { it.isNotBlank() }
+                val rows = linkedMapOf<String, List<TvVideo>>()
+                if (m.isNotEmpty()) rows["Nhạc"] = m.take(MAX_ITEMS_PER_ROW)
+                if (p.isNotEmpty()) rows["Popular"] = p.take(MAX_ITEMS_PER_ROW)
+                val initialHero = (p + m).distinctBy { it.id }.take(6)
+
+                if (initialHero.isNotEmpty() || rows.isNotEmpty()) {
+                    _state.value = HomeUiState(
+                        hero = initialHero,
+                        isSmartHero = false,
+                        rows = rows.toMap(),
+                        isLoading = false,
+                        error = null,
+                    )
+                }
+
+                // Stage 2: Incremental fill — core rows (3 requests max in parallel).
+                val gamingDeferred = async {
+                    withTimeoutOrNull(FAST_TIMEOUT_MS) {
+                        runCatching {
+                            repo.search(
+                                com.kvtube.tv.data.VnRegionContent.queryFor("Gaming"),
+                                region = defaultRegion,
+                                page = (1..2).random(),
+                            )
+                        }.getOrDefault(emptyList())
+                    }.orEmpty()
+                }
+                val moviesDeferred = async {
+                    withTimeoutOrNull(FAST_TIMEOUT_MS) {
+                        runCatching {
+                            repo.search(com.kvtube.tv.data.VnRegionContent.queryFor("Movies"), region = defaultRegion)
+                        }.getOrDefault(emptyList())
+                    }.orEmpty()
+                }
+                val newsDeferred = async {
+                    withTimeoutOrNull(FAST_TIMEOUT_MS) {
+                        runCatching {
+                            repo.search(com.kvtube.tv.data.VnRegionContent.queryFor("News"), region = defaultRegion)
+                        }.getOrDefault(emptyList())
+                    }.orEmpty()
+                }
+
+                val g = gamingDeferred.await().shuffled()
+                val mv = moviesDeferred.await().shuffled()
+                val n = newsDeferred.await().shuffled()
+
+                if (g.isNotEmpty()) rows["Gaming VN"] = g.take(MAX_ITEMS_PER_ROW)
+                if (mv.isNotEmpty()) rows["Phim & Trailer"] = mv.take(MAX_ITEMS_PER_ROW)
+                if (n.isNotEmpty()) rows["Tin tức"] = n.take(MAX_ITEMS_PER_ROW)
+
+                // Lightweight smart hero from at most 2 recent watch history seeds
+                val history = try {
+                    com.kvtube.tv.data.repository.TvHistoryRepository.getInstance().getHistory()
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                val seedIds = history.take(2).map { it.videoId }.filter { it.isNotBlank() }
                 val smartHero = if (seedIds.isNotEmpty()) {
-                    try { repo.getSmartSuggestions(seedIds, limit = 8) } catch (_: Exception) { emptyList() }
-                } else emptyList()
+                    withTimeoutOrNull(FAST_TIMEOUT_MS) {
+                        runCatching { repo.getSmartSuggestions(seedIds, limit = 6) }.getOrDefault(emptyList())
+                    }.orEmpty()
+                } else {
+                    emptyList()
+                }
 
                 val isSmartHero = smartHero.isNotEmpty()
-                val hero = if (isSmartHero) smartHero.take(8) else (p + m).distinctBy { it.id }.take(6)
-                val rows = linkedMapOf<String, List<TvVideo>>()
-                if (m.isNotEmpty()) rows["Nhạc"] = m.take(18)
-                if (g.isNotEmpty()) rows["Gaming VN"] = g.take(18)
-                if (mv.isNotEmpty()) rows["Phim & Trailer"] = mv.take(18)
-                if (n.isNotEmpty()) rows["Tin tức"] = n.take(18)
-                if (p.isNotEmpty()) rows["Popular"] = p.take(18)
+                val hero = if (isSmartHero) smartHero.take(6) else initialHero
 
-                val extra = coroutineScopeExtraRows()
-                extra.forEach { (k, v) -> if (v.isNotEmpty()) rows[k] = v }
+                if (hero.isNotEmpty() || rows.isNotEmpty()) {
+                    _state.value = HomeUiState(
+                        hero = hero,
+                        isSmartHero = isSmartHero,
+                        rows = rows.toMap(),
+                        isLoading = false,
+                        error = null,
+                    )
+                }
 
-                val errMsg = if (hero.isEmpty() && rows.isEmpty()) "Could not load feed from ${com.kvtube.tv.data.api.ApiClient.baseUrl}. Check instance in Settings." else null
-                _state.value = HomeUiState(hero = hero, isSmartHero = isSmartHero, rows = rows, isLoading = false, error = errMsg)
+                // Stage 3: Extra category rows in small batches of 2–3 to protect old TVs' RAM/network.
+                val extraEntries = categoryQueries.entries.filter { it.key !in setOf("Music", "Gaming", "Movies", "News") }
+                for (batch in extraEntries.chunked(3)) {
+                    val results = kotlinx.coroutines.coroutineScope {
+                        batch.map { (label, q) ->
+                            async {
+                                val list = withTimeoutOrNull(FAST_TIMEOUT_MS) {
+                                    runCatching { repo.search(q, region = defaultRegion) }.getOrDefault(emptyList())
+                                }.orEmpty()
+                                val title = when (label) {
+                                    "Tech" -> "Công nghệ"
+                                    "Coding" -> "Lập trình"
+                                    "Sports" -> "Bóng đá"
+                                    "Live" -> "Trực tiếp"
+                                    "Comedy" -> "Giải trí"
+                                    "Food" -> "Ẩm thực"
+                                    "Travel" -> "Du lịch"
+                                    else -> label
+                                }
+                                title to list.take(MAX_ITEMS_PER_ROW)
+                            }
+                        }.awaitAll()
+                    }
+                    var updated = false
+                    for ((k, v) in results) {
+                        if (v.isNotEmpty()) {
+                            rows[k] = v
+                            updated = true
+                        }
+                    }
+                    if (updated) {
+                        _state.value = _state.value.copy(
+                            hero = hero,
+                            isSmartHero = isSmartHero,
+                            rows = rows.toMap(),
+                            isLoading = false,
+                            error = null,
+                        )
+                    }
+                }
+
+                if (hero.isEmpty() && rows.isEmpty()) {
+                    _state.value = HomeUiState(
+                        isLoading = false,
+                        error = "Could not load feed from ${com.kvtube.tv.data.api.ApiClient.baseUrl}. Check instance in Settings.",
+                    )
+                }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 _state.value = _state.value.copy(isLoading = false, error = e.message ?: "Failed to load")
             }
         }
-    }
-
-    private suspend fun coroutineScopeExtraRows(): Map<String, List<TvVideo>> {
-        return try {
-            kotlinx.coroutines.coroutineScope {
-                val jobs = categoryQueries
-                    .filterKeys { it !in setOf("Music", "Gaming", "Movies", "News") }
-                    .map { (label, q) ->
-                        async {
-                            val list = try { repo.search(q, region = defaultRegion) } catch (_: Exception) { emptyList() }
-                            val title = when (label) {
-                                "Tech" -> "Công nghệ"
-                                "Coding" -> "Lập trình"
-                                "Sports" -> "Bóng đá"
-                                "Live" -> "Trực tiếp"
-                                "Comedy" -> "Giải trí"
-                                "Food" -> "Ẩm thực"
-                                "Travel" -> "Du lịch"
-                                else -> label
-                            }
-                            title to list.take(18)
-                        }
-                    }
-                jobs.awaitAll().toMap().filterValues { it.isNotEmpty() }
-            }
-        } catch (_: Exception) { emptyMap() }
     }
 
     fun refresh() {

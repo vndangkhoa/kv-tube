@@ -46,14 +46,6 @@ fun HomeScreen(
     val categories = remember { listOf("All", "Music", "Gaming", "Movies", "News", "Tech", "Sports", "Live", "Comedy") }
     var selected by remember { mutableStateOf("All") }
 
-    val currentInstance by ApiClient.instanceFlow.collectAsState()
-
-    LaunchedEffect(currentInstance) {
-        if (state.hero.isEmpty() && state.rows.isEmpty()) {
-            vm.refresh()
-        }
-    }
-
     TvLazyColumn(
         modifier = Modifier
             .fillMaxSize()

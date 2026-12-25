@@ -55,13 +55,6 @@ fun YtTvVideoCard(
     progressFraction: Float? = null,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(isFocused) {
-        if (isFocused && video.id.isNotBlank()) {
-            PlayerViewModel.putPreview(video)
-            delay(120)
-            PlayerViewModel.prefetch(video.id)
-        }
-    }
 
     Card(
         onClick = {
@@ -106,6 +99,7 @@ fun YtTvVideoCard(
                     AsyncImage(
                         model = ImageRequest.Builder(LocalContext.current)
                             .data(video.thumbnail)
+                            .size(320, 180)
                             .crossfade(false)
                             .build(),
                         contentDescription = video.title,
@@ -213,6 +207,7 @@ internal fun YtChannelAvatar(url: String?, name: String, size: Dp) {
         AsyncImage(
             model = ImageRequest.Builder(LocalContext.current)
                 .data(url)
+                .size(64, 64)
                 .crossfade(false)
                 .build(),
             contentDescription = null,
@@ -274,13 +269,6 @@ fun YtTvVideoRowCard(
     modifier: Modifier = Modifier,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(isFocused) {
-        if (isFocused && video.id.isNotBlank()) {
-            PlayerViewModel.putPreview(video)
-            delay(120)
-            PlayerViewModel.prefetch(video.id)
-        }
-    }
 
     Card(
         onClick = {
@@ -315,7 +303,11 @@ fun YtTvVideoRowCard(
                     .background(YTSurfaceElevated)
             ) {
                 AsyncImage(
-                    model = video.thumbnail,
+                    model = ImageRequest.Builder(LocalContext.current)
+                        .data(video.thumbnail)
+                        .size(240, 135)
+                        .crossfade(false)
+                        .build(),
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
@@ -381,13 +373,6 @@ fun YtTvHeroCard(
     modifier: Modifier = Modifier,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(isFocused) {
-        if (isFocused && video.id.isNotBlank()) {
-            PlayerViewModel.putPreview(video)
-            delay(120)
-            PlayerViewModel.prefetch(video.id)
-        }
-    }
 
     Card(
         onClick = {
@@ -429,7 +414,11 @@ fun YtTvHeroCard(
                     .border(0.75.dp, YTBorderSubtle, RoundedCornerShape(13.dp))
             ) {
                 AsyncImage(
-                    model = video.thumbnail.replace("mqdefault.jpg", "hqdefault.jpg"),
+                    model = ImageRequest.Builder(LocalContext.current)
+                        .data(video.thumbnail.replace("mqdefault.jpg", "hqdefault.jpg"))
+                        .size(480, 270)
+                        .crossfade(false)
+                        .build(),
                     contentDescription = video.title,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,

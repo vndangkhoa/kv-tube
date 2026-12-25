@@ -196,6 +196,10 @@ object TvSmartBuffer {
 class SmartResolutionLoadControl(
     private val bandwidthMeter: BandwidthMeter,
     private val deviceMemoryBudgetBytes: Int,
+    private val hardMaxBufferBytes: Int = deviceMemoryBudgetBytes,
+    private val maxBufferCapMs: Int = Int.MAX_VALUE,
+    private val backBufferCapMs: Int = Int.MAX_VALUE,
+    private val retainBackBuffer: Boolean = true,
 ) : LoadControl {
 
     private val allocator = DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE)
@@ -232,13 +236,27 @@ class SmartResolutionLoadControl(
 
     fun currentProfile(): TvSmartBuffer.SmartBufferProfile {
         val bw = runCatching { bandwidthMeter.bitrateEstimate }.getOrDefault(0L)
-        return TvSmartBuffer.computeProfile(
+        val p = TvSmartBuffer.computeProfile(
             targetHeight = targetHeight,
             activeVideoHeight = activeVideoHeight,
             activeVideoBitrateBps = activeVideoBitrateBps,
             bandwidthBps = bw,
             rebufferCount = rebufferCount,
             deviceMemoryBudgetBytes = deviceMemoryBudgetBytes,
+        )
+        val maxMs = minOf(p.maxBufferMs, maxBufferCapMs)
+        val minMs = minOf(p.minBufferMs, maxMs)
+        val startMs = minOf(p.bufferForPlaybackMs, minMs)
+        val rebufMs = minOf(p.bufferForPlaybackAfterRebufferMs, minMs)
+        val backMs = minOf(p.backBufferMs, backBufferCapMs)
+        val maxBytes = minOf(p.maxBufferBytes, hardMaxBufferBytes)
+        return p.copy(
+            minBufferMs = minMs,
+            maxBufferMs = maxMs,
+            bufferForPlaybackMs = startMs,
+            bufferForPlaybackAfterRebufferMs = rebufMs,
+            backBufferMs = backMs,
+            maxBufferBytes = maxBytes,
         )
     }
 
@@ -286,7 +304,7 @@ class SmartResolutionLoadControl(
     override fun getBackBufferDurationUs(playerId: PlayerId): Long =
         Util.msToUs(currentProfile().backBufferMs.toLong())
 
-    override fun retainBackBufferFromKeyframe(playerId: PlayerId): Boolean = true
+    override fun retainBackBufferFromKeyframe(playerId: PlayerId): Boolean = retainBackBuffer
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
         val profile = currentProfile()

@@ -18,6 +18,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.dash.DashMediaSource
@@ -37,8 +38,97 @@ import com.kvtube.tv.viewmodel.PlayerViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.io.File
 import java.util.Locale
+
+/**
+ * Pure playback budget calculator so old low-RAM TVs enforce strict memory/buffer caps
+ * and hardware-friendly H.264/FPS limits without OOM or LMK kills during long videos.
+ */
+data class TvPlaybackBudget(
+    val isLowRamTier: Boolean,
+    val isVeryLowRamTier: Boolean,
+    val minBufferMs: Int,
+    val maxBufferMs: Int,
+    val bufferForPlaybackMs: Int,
+    val bufferForPlaybackAfterRebufferMs: Int,
+    val backBufferMs: Int,
+    val targetBufferBytes: Int,
+    val maxAutoHeight: Int,
+    val maxAutoFps: Int,
+    val preferH264Only: Boolean,
+    val initialBitrateBps: Long,
+    val maxPersistedBitrateBps: Long,
+) {
+    companion object {
+        fun resolve(
+            isLowRamDevice: Boolean,
+            totalRamBytes: Long,
+            memoryClassMb: Int,
+            displayHeightPx: Int,
+        ): TvPlaybackBudget {
+            val isVeryLowRam = isLowRamDevice ||
+                (totalRamBytes in 1L..1_300_000_000L) ||
+                (memoryClassMb in 1..128)
+            val isLowRam = isVeryLowRam ||
+                (totalRamBytes in 1L..2_500_000_000L) ||
+                (memoryClassMb in 1..192)
+            val safeDisplayH = displayHeightPx.coerceAtLeast(720)
+            return if (isLowRam) {
+                val capH = minOf(safeDisplayH, if (isVeryLowRam) 720 else 1080)
+                TvPlaybackBudget(
+                    isLowRamTier = true,
+                    isVeryLowRamTier = isVeryLowRam,
+                    minBufferMs = 5_000,
+                    maxBufferMs = 15_000,
+                    bufferForPlaybackMs = 500,
+                    bufferForPlaybackAfterRebufferMs = 1_500,
+                    backBufferMs = 0,
+                    targetBufferBytes = 14 * 1024 * 1024,
+                    maxAutoHeight = capH,
+                    maxAutoFps = 30,
+                    preferH264Only = true,
+                    initialBitrateBps = 2_500_000L,
+                    maxPersistedBitrateBps = 12_000_000L,
+                )
+            } else {
+                TvPlaybackBudget(
+                    isLowRamTier = false,
+                    isVeryLowRamTier = false,
+                    minBufferMs = 8_000,
+                    maxBufferMs = 24_000,
+                    bufferForPlaybackMs = 300,
+                    bufferForPlaybackAfterRebufferMs = 1_000,
+                    backBufferMs = 4_000,
+                    targetBufferBytes = 28 * 1024 * 1024,
+                    maxAutoHeight = displayHeightPx.coerceAtLeast(1080),
+                    maxAutoFps = 60,
+                    preferH264Only = false,
+                    initialBitrateBps = 4_000_000L,
+                    maxPersistedBitrateBps = 120_000_000L,
+                )
+            }
+        }
+
+        fun fromContext(context: Context): TvPlaybackBudget {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val memInfo = ActivityManager.MemoryInfo()
+            val totalRam = runCatching {
+                am?.getMemoryInfo(memInfo)
+                memInfo.totalMem
+            }.getOrDefault(0L)
+            val isLowRamDevice = runCatching { am?.isLowRamDevice ?: false }.getOrDefault(false)
+            val memClass = runCatching { am?.memoryClass ?: 0 }.getOrDefault(0)
+            val dm = context.resources.displayMetrics
+            val shortSide = minOf(dm.widthPixels, dm.heightPixels)
+            return resolve(
+                isLowRamDevice = isLowRamDevice,
+                totalRamBytes = totalRam,
+                memoryClassMb = memClass,
+                displayHeightPx = if (shortSide > 0) shortSide else dm.heightPixels,
+            )
+        }
+    }
+}
 
 /**
  * Reusable, application-scoped ExoPlayer manager for Android TV.
@@ -57,9 +147,18 @@ class TvPlaybackManager private constructor(context: Context) {
             instance ?: synchronized(this) {
                 instance ?: TvPlaybackManager(context.applicationContext).also { instance = it }
             }
+
+        fun onMemoryPressureIfInitialized(isBackground: Boolean) {
+            val mgr = instance ?: return
+            if (isBackground && !runCatching { mgr.player.isPlaying }.getOrDefault(false)) {
+                mgr.reset()
+            }
+        }
     }
 
-    val okHttpFactory: OkHttpDataSource.Factory = OkHttpDataSource.Factory(ApiClient.okHttp)
+    val budget: TvPlaybackBudget = TvPlaybackBudget.fromContext(context.applicationContext)
+
+    val okHttpFactory: OkHttpDataSource.Factory = OkHttpDataSource.Factory(ApiClient.mediaOkHttp)
         .setUserAgent("com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip")
         .setDefaultRequestProperties(
             mapOf(
@@ -95,26 +194,32 @@ class TvPlaybackManager private constructor(context: Context) {
     private val bandwidthMeter: DefaultBandwidthMeter = DefaultBandwidthMeter.Builder(context.applicationContext)
         .apply {
             val saved = prefs.getLong("bw_bps", 0L)
-            // No history: start on a modest 4 Mbps rung (fast first frame), ramp from there.
-            setInitialBitrateEstimate(if (saved >= 500_000L) saved.coerceAtMost(120_000_000L) else 4_000_000L)
+            val seeded = if (saved >= 500_000L) {
+                saved.coerceAtMost(budget.maxPersistedBitrateBps)
+            } else {
+                budget.initialBitrateBps
+            }
+            setInitialBitrateEstimate(seeded)
         }
         .build()
 
-    private val hardwareAv1: Boolean = runCatching {
-        MediaCodecUtil.getDecoderInfos(MimeTypes.VIDEO_AV1, false, false).any { it.hardwareAccelerated }
-    }.getOrDefault(false)
+    private val hardwareAv1: Boolean = if (budget.isLowRamTier) {
+        false
+    } else {
+        runCatching {
+            MediaCodecUtil.getDecoderInfos(MimeTypes.VIDEO_AV1, false, false).any { it.hardwareAccelerated }
+        }.getOrDefault(false)
+    }
 
-    private val hardwareVp9: Boolean = runCatching {
-        MediaCodecUtil.getDecoderInfos(MimeTypes.VIDEO_VP9, false, false).any { it.hardwareAccelerated }
-    }.getOrDefault(false)
+    private val hardwareVp9: Boolean = if (budget.isLowRamTier) {
+        false
+    } else {
+        runCatching {
+            MediaCodecUtil.getDecoderInfos(MimeTypes.VIDEO_VP9, false, false).any { it.hardwareAccelerated }
+        }.getOrDefault(false)
+    }
 
-    private val deviceMemoryBudgetBytes: Int = runCatching {
-        val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        val memClassMb = am?.memoryClass ?: 256
-        ((memClassMb * 1024L * 1024L) / 3L)
-            .coerceIn(TvSmartBuffer.MIN_MEMORY_BUDGET_BYTES.toLong(), 160L * 1024 * 1024)
-            .toInt()
-    }.getOrDefault(96 * 1024 * 1024)
+    private val deviceMemoryBudgetBytes: Int = budget.targetBufferBytes
 
     private val _bandwidthMbps = MutableStateFlow(0f)
     val bandwidthMbps: StateFlow<Float> = _bandwidthMbps.asStateFlow()
@@ -156,20 +261,26 @@ class TvPlaybackManager private constructor(context: Context) {
         _targetQualityHeight.value = normalized
         loadControl.setTargetHeight(normalized)
 
+        val preferredMimes = if (budget.preferH264Only) {
+            arrayOf(MimeTypes.VIDEO_H264)
+        } else {
+            TvSmartBuffer.preferredVideoMimeTypes(normalized, hardwareAv1, hardwareVp9)
+        }
         val builder = trackSelector.buildUponParameters()
             .clearVideoSizeConstraints()
             .clearViewportSizeConstraints()
             .setAllowVideoMixedMimeTypeAdaptiveness(false)
             .setExceedVideoConstraintsIfNecessary(true)
-            .setPreferredVideoMimeTypes(
-                *TvSmartBuffer.preferredVideoMimeTypes(normalized, hardwareAv1, hardwareVp9)
-            )
+            .setPreferredVideoMimeTypes(*preferredMimes)
         if (normalized > 0) {
             // Lock to the highest available track within the chosen resolution cap so it never ping-pongs.
             builder.setMaxVideoSize(Int.MAX_VALUE, normalized)
+                .setMaxVideoFrameRate(budget.maxAutoFps)
                 .setForceHighestSupportedBitrate(true)
         } else {
-            builder.setForceHighestSupportedBitrate(false)
+            builder.setMaxVideoSize(Int.MAX_VALUE, budget.maxAutoHeight)
+                .setMaxVideoFrameRate(budget.maxAutoFps)
+                .setForceHighestSupportedBitrate(false)
         }
         trackSelector.setParameters(builder)
     }
@@ -180,6 +291,23 @@ class TvPlaybackManager private constructor(context: Context) {
      */
     fun setMaxHeight(cap: Int) {
         applyVideoQualityConstraints(cap)
+    }
+
+    /** Temporarily steps video resolution down one tier after stall/codec errors without changing saved prefs. */
+    fun stepDownForStall() {
+        val active = _activeHeight.value.takeIf { it > 0 } ?: maxHeightCap.takeIf { it > 0 } ?: budget.maxAutoHeight
+        val nextCap = when {
+            active > 1080 -> 1080
+            active > 720 -> 720
+            active > 480 -> 480
+            else -> 360
+        }
+        trackSelector.setParameters(
+            trackSelector.buildUponParameters()
+                .setMaxVideoSize(Int.MAX_VALUE, nextCap)
+                .setMaxVideoFrameRate(30)
+                .setForceHighestSupportedBitrate(false)
+        )
     }
 
     private fun applyAudioTrackSelectorDefaults(pref: AudioLanguagePreference) {
@@ -334,6 +462,10 @@ class TvPlaybackManager private constructor(context: Context) {
     val loadControl: SmartResolutionLoadControl = SmartResolutionLoadControl(
         bandwidthMeter = bandwidthMeter,
         deviceMemoryBudgetBytes = deviceMemoryBudgetBytes,
+        hardMaxBufferBytes = budget.targetBufferBytes,
+        maxBufferCapMs = if (budget.isLowRamTier) budget.maxBufferMs else 30_000,
+        backBufferCapMs = budget.backBufferMs,
+        retainBackBuffer = !budget.isLowRamTier,
     )
 
     init {
@@ -341,7 +473,10 @@ class TvPlaybackManager private constructor(context: Context) {
         applyVideoQualityConstraints(_targetQualityHeight.value)
     }
 
-    val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
+    val player: ExoPlayer = ExoPlayer.Builder(
+        context.applicationContext,
+        DefaultRenderersFactory(context.applicationContext).setEnableDecoderFallback(true),
+    )
         .setBandwidthMeter(bandwidthMeter)
         .setTrackSelector(trackSelector)
         .setLoadControl(loadControl)
@@ -415,9 +550,10 @@ class TvPlaybackManager private constructor(context: Context) {
                     if (bitrateEstimate <= 0) return
                     _bandwidthMbps.value = bitrateEstimate / 1_000_000f
                     val now = SystemClock.elapsedRealtime()
-                    if (now - lastBandwidthPersistAt >= 4_000L) {
+                    val persistIntervalMs = if (budget.isLowRamTier) 10_000L else 4_000L
+                    if (now - lastBandwidthPersistAt >= persistIntervalMs) {
                         lastBandwidthPersistAt = now
-                        prefs.edit().putLong("bw_bps", bitrateEstimate).apply()
+                        prefs.edit().putLong("bw_bps", bitrateEstimate.coerceAtMost(budget.maxPersistedBitrateBps)).apply()
                     }
                 }
             })
@@ -427,7 +563,7 @@ class TvPlaybackManager private constructor(context: Context) {
      * Starts adaptive DASH straight from the manifest at t=0 — no waiting for
      * the `/videos/{id}` metadata round-trip. Returns false if it can't start.
      */
-    fun playDashFast(manifestUrl: String): Boolean {
+    fun playDashFast(manifestUrl: String, startPositionMs: Long = 0L): Boolean {
         if (manifestUrl.isBlank()) return false
         return try {
             exoStopQuiet()
@@ -439,7 +575,11 @@ class TvPlaybackManager private constructor(context: Context) {
             val source = DashMediaSource.Factory(dataSourceFactory).createMediaSource(item)
             _activeHeight.value = 0
             isFastDashActive = true
-            player.setMediaSource(source)
+            if (startPositionMs > 0L) {
+                player.setMediaSource(source, startPositionMs)
+            } else {
+                player.setMediaSource(source)
+            }
             player.prepare()
             player.playWhenReady = true
             true

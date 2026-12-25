@@ -14,6 +14,22 @@ import java.io.File
  */
 object MpdGenerator {
 
+    private const val MAX_CACHED_MPDS = 3
+
+    /** Deletes stale generated MPD manifests from cacheDir, keeping the newest few. */
+    fun cleanupOldMpds(context: Context, keepCount: Int = MAX_CACHED_MPDS) {
+        try {
+            val files = context.cacheDir.listFiles { f ->
+                f.isFile && f.name.startsWith("dash_") && f.name.endsWith(".mpd")
+            } ?: return
+            if (files.size <= keepCount) return
+            files.sortByDescending { it.lastModified() }
+            for (i in keepCount until files.size) {
+                runCatching { files[i].delete() }
+            }
+        } catch (_: Exception) {}
+    }
+
     fun generate(
         context: Context,
         videoId: String,
@@ -96,6 +112,7 @@ $audioAdaptationSets
 </MPD>
             """.trimIndent()
 
+            cleanupOldMpds(context, keepCount = MAX_CACHED_MPDS - 1)
             val file = File(context.cacheDir, "dash_${videoId}_${video.itag}_${audio.itag}_${audioList.size}.mpd")
             file.writeText(mpd)
             file

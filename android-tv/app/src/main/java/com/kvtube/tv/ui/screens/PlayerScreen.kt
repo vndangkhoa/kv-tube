@@ -58,6 +58,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -112,7 +115,9 @@ fun PlayerScreen(
     vm: PlayerViewModel = viewModel(),
 ) {
     val ctx = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val state by vm.state.collectAsState()
+    val latestState by rememberUpdatedState(state)
 
     val playbackManager = remember { TvPlaybackManager.getInstance(ctx) }
     val exo = playbackManager.player
@@ -130,6 +135,9 @@ fun PlayerScreen(
     var isPlaying by remember { mutableStateOf(false) }
     var currentPosition by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
+    val lastKnownPositionMs = remember { LongArray(1) }
+    var pendingResumePositionMs by remember { mutableLongStateOf(0L) }
+    var refreshAttempts by remember { mutableIntStateOf(0) }
     var showControls by remember { mutableStateOf(false) }
     var showRecommendations by remember { mutableStateOf(false) }
     var showAudioPicker by remember { mutableStateOf(false) }
@@ -154,9 +162,9 @@ fun PlayerScreen(
     var fastDashVideoId by remember { mutableStateOf<String?>(null) }
     var triedInnerTubeFallback by remember { mutableStateOf(false) }
 
-    fun startFastDash(id: String) {
+    fun startFastDash(id: String, startPositionMs: Long = 0L) {
         val manifest = vm.dashManifestUrl(id)
-        if (playbackManager.playDashFast(manifest)) {
+        if (playbackManager.playDashFast(manifest, startPositionMs)) {
             fastDashVideoId = id.trim()
             playerError = null
         } else {
@@ -168,6 +176,9 @@ fun PlayerScreen(
         val clean = id.trim()
         activeVideoId = clean
         triedInnerTubeFallback = false
+        refreshAttempts = 0
+        pendingResumePositionMs = 0L
+        lastKnownPositionMs[0] = 0L
         fallbackIndex = 0
         fallbackList = emptyList()
         showAudioPicker = false
@@ -177,14 +188,17 @@ fun PlayerScreen(
     }
 
     fun retryPlayback() {
+        val resumePos = lastKnownPositionMs[0].coerceAtLeast(0L)
         playerError = null
         triedInnerTubeFallback = false
+        refreshAttempts = 0
+        pendingResumePositionMs = resumePos
         fallbackIndex = 0
         fallbackList = emptyList()
         showAudioPicker = false
         showQualityPicker = false
         vm.load(activeVideoId, forceRefresh = true)
-        startFastDash(activeVideoId)
+        startFastDash(activeVideoId, resumePos)
     }
 
     BackHandler(enabled = true) {
@@ -227,7 +241,11 @@ fun PlayerScreen(
 
     LaunchedEffect(videoId) { loadAndPlay(videoId) }
 
-    fun playWithConfig(v: InvidiousVideo, cfg: PlayerViewModel.PlaybackConfig) {
+    fun playWithConfig(
+        v: InvidiousVideo,
+        cfg: PlayerViewModel.PlaybackConfig,
+        startPositionMs: Long = 0L,
+    ) {
         currentCfg = cfg
         playerError = null
         playbackManager.markFastDashEnded()
@@ -236,11 +254,24 @@ fun PlayerScreen(
             exo.stop()
             exo.clearMediaItems()
             playbackManager.prepareForNewVideo()
-            val bestV = vm.bestAdaptiveVideo(v, playbackManager.maxHeightCap)
+            val maxH = if (playbackManager.maxHeightCap > 0) {
+                playbackManager.maxHeightCap
+            } else {
+                playbackManager.budget.maxAutoHeight
+            }
+            val bestV = vm.bestAdaptiveVideo(
+                video = v,
+                maxHeight = maxH,
+                preferAvcOnly = playbackManager.budget.preferH264Only,
+            )
             val bestA = vm.bestAdaptiveAudio(v, playbackManager.audioPreference.value)
             val mediaSource = playbackManager.buildMediaSource(ctx, v, cfg, bestV, bestA, vm::bestMime)
             if (mediaSource != null) {
-                exo.setMediaSource(mediaSource)
+                if (startPositionMs > 0L) {
+                    exo.setMediaSource(mediaSource, startPositionMs)
+                } else {
+                    exo.setMediaSource(mediaSource)
+                }
                 exo.prepare()
                 exo.playWhenReady = true
             } else {
@@ -256,6 +287,7 @@ fun PlayerScreen(
     LaunchedEffect(state.video) {
         val v = state.video ?: return@LaunchedEffect
         val cfg = vm.getPlaybackConfig(v)
+        val resumePos = pendingResumePositionMs
         if (fastDashVideoId != null && fastDashVideoId == v.videoId.trim() && playbackManager.isFastDashActive) {
             if (cfg !is PlayerViewModel.PlaybackConfig.Unavailable) {
                 fallbackList = vm.getFallbackConfigs(v, cfg)
@@ -272,7 +304,8 @@ fun PlayerScreen(
                     if (fCfg !is PlayerViewModel.PlaybackConfig.Unavailable) {
                         fallbackList = vm.getFallbackConfigs(fallbackVideo, fCfg)
                         fallbackIndex = 0
-                        playWithConfig(fallbackVideo, fCfg)
+                        pendingResumePositionMs = 0L
+                        playWithConfig(fallbackVideo, fCfg, resumePos)
                         return@LaunchedEffect
                     }
                 }
@@ -282,23 +315,60 @@ fun PlayerScreen(
         }
         fallbackList = vm.getFallbackConfigs(v, cfg)
         fallbackIndex = 0
-        playWithConfig(v, cfg)
+        pendingResumePositionMs = 0L
+        playWithConfig(v, cfg, resumePos)
     }
 
     DisposableEffect(exo) {
         val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+                if (!playing) {
+                    val pos = runCatching { exo.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+                    val dur = runCatching { exo.duration.coerceAtLeast(0L) }.getOrDefault(0L)
+                    if (pos > 0L) {
+                        lastKnownPositionMs[0] = pos
+                        vm.updateProgress(pos, dur)
+                    }
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED && state.recommended.isNotEmpty()) {
+                if (playbackState == Player.STATE_ENDED && latestState.recommended.isNotEmpty()) {
                     countdownSeconds = 5
                 }
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 android.util.Log.e("PlayerScreen", "ExoPlayer error: ${error.message} code=${error.errorCodeName}", error)
+                val resumePos = maxOf(
+                    runCatching { exo.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L),
+                    lastKnownPositionMs[0],
+                )
+                if (resumePos > 0L) lastKnownPositionMs[0] = resumePos
+
+                // Mid-playback URL expiry or decoder hiccup: refresh stream metadata once and resume in place.
+                if (resumePos > 5_000L && refreshAttempts == 0 && activeVideoId.isNotBlank()) {
+                    refreshAttempts++
+                    pendingResumePositionMs = resumePos
+                    val isCodecOrTimeout = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+                    if (isCodecOrTimeout) {
+                        playbackManager.stepDownForStall()
+                    }
+                    if (playbackManager.isFastDashActive) {
+                        playbackManager.markFastDashEnded()
+                        fastDashVideoId = null
+                    }
+                    vm.load(activeVideoId, forceRefresh = true)
+                    return
+                }
+
                 if (playbackManager.isFastDashActive) {
                     playbackManager.markFastDashEnded()
                     fastDashVideoId = null
-                    val loaded = state.video
+                    val loaded = latestState.video
                     if (loaded != null) {
                         val cfg = vm.getPlaybackConfig(loaded)
                         if (cfg is PlayerViewModel.PlaybackConfig.Dash) {
@@ -307,30 +377,32 @@ fun PlayerScreen(
                             val next = fallbacks.firstOrNull()
                             if (next != null) {
                                 fallbackIndex = 1
-                                playWithConfig(loaded, next)
+                                playWithConfig(loaded, next, resumePos)
                                 return
                             }
                         } else if (cfg !is PlayerViewModel.PlaybackConfig.Unavailable) {
                             fallbackList = vm.getFallbackConfigs(loaded, cfg)
                             fallbackIndex = 0
-                            playWithConfig(loaded, cfg)
+                            playWithConfig(loaded, cfg, resumePos)
                             return
                         }
-                    } else if (state.isLoading) {
+                    } else if (latestState.isLoading) {
                         // In-flight repo.video() will populate state.video and trigger LaunchedEffect
+                        pendingResumePositionMs = resumePos
                         return
                     } else if (!triedInnerTubeFallback && activeVideoId.isNotBlank()) {
                         triedInnerTubeFallback = true
+                        pendingResumePositionMs = resumePos
                         vm.load(activeVideoId, forceRefresh = true)
                         return
                     }
                 }
-                val v = state.video
+                val v = latestState.video
                 if (v != null && fallbackIndex < fallbackList.size) {
                     val next = fallbackList[fallbackIndex]
                     fallbackIndex++
                     try {
-                        playWithConfig(v, next)
+                        playWithConfig(v, next, resumePos)
                         return
                     } catch (_: Exception) {}
                 }
@@ -344,7 +416,7 @@ fun PlayerScreen(
                             if (fCfg !is PlayerViewModel.PlaybackConfig.Unavailable) {
                                 fallbackList = vm.getFallbackConfigs(fallbackVideo, fCfg)
                                 fallbackIndex = 0
-                                playWithConfig(fallbackVideo, fCfg)
+                                playWithConfig(fallbackVideo, fCfg, resumePos)
                                 return@launch
                             }
                         }
@@ -396,20 +468,49 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(exo) {
-        var lastSaved = 0L
-        while (true) {
-            currentPosition = exo.currentPosition.coerceAtLeast(0L)
-            duration = exo.duration.coerceAtLeast(0L)
-            isPlaying = exo.isPlaying
-            playbackManager.onPlaybackTick(isPlaying)
-            val now = System.currentTimeMillis()
-            if (now - lastSaved >= 2000L && currentPosition > 0L) {
-                vm.updateProgress(currentPosition, duration)
-                lastSaved = now
+    // Update scrubber/clock only when HUD is visible so steady-state playback causes zero recompositions.
+    LaunchedEffect(exo, showControls) {
+        if (showControls) {
+            while (true) {
+                val pos = exo.currentPosition.coerceAtLeast(0L)
+                lastKnownPositionMs[0] = pos
+                currentPosition = pos
+                duration = exo.duration.coerceAtLeast(0L)
+                delay(500)
             }
-            delay(500)
         }
+    }
+
+    // Lightweight background progress checkpoint & rebuffer decay tick (every 30s) without mutating Compose state.
+    LaunchedEffect(exo) {
+        while (true) {
+            delay(30_000L)
+            val pos = exo.currentPosition.coerceAtLeast(0L)
+            val dur = exo.duration.coerceAtLeast(0L)
+            playbackManager.onPlaybackTick(exo.isPlaying)
+            if (pos > 0L) {
+                lastKnownPositionMs[0] = pos
+                vm.updateProgress(pos, dur)
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, exo) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                try {
+                    val pos = exo.currentPosition.coerceAtLeast(0L)
+                    val dur = exo.duration.coerceAtLeast(0L)
+                    if (pos > 0L) {
+                        lastKnownPositionMs[0] = pos
+                        vm.updateProgress(pos, dur)
+                    }
+                    exo.pause()
+                } catch (_: Exception) {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(showControls, showAudioPicker, showQualityPicker, lastInteraction) {
@@ -567,6 +668,12 @@ fun PlayerScreen(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                             )
                         }
+                    },
+                    update = { view ->
+                        if (view.player !== exo) view.player = exo
+                    },
+                    onRelease = { view ->
+                        view.player = null
                     },
                     modifier = Modifier.fillMaxSize(),
                 )

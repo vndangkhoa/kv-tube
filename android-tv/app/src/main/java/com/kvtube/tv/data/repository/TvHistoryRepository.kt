@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -76,23 +78,28 @@ class TvHistoryRepository private constructor(private val context: Context) {
     }
 
     private val scope = CoroutineScope(Dispatchers.IO)
+    private val mutex = Mutex()
+    @Volatile private var cachedHistory: List<TvHistoryItem>? = null
 
     val historyFlow: Flow<List<TvHistoryItem>> = context.tvDataStore.data.map { prefs ->
-        val raw = prefs[KEY_HISTORY] ?: return@map emptyList()
+        val raw = prefs[KEY_HISTORY] ?: return@map emptyList<TvHistoryItem>().also { cachedHistory = it }
         try {
             json.decodeFromString<List<TvHistoryItem>>(raw)
                 .sortedByDescending { it.watchedAt }
+                .also { cachedHistory = it }
         } catch (_: Exception) {
             emptyList()
         }
     }
 
     suspend fun getHistory(): List<TvHistoryItem> {
+        cachedHistory?.let { return it }
         val prefs = context.tvDataStore.data.first()
-        val raw = prefs[KEY_HISTORY] ?: return emptyList()
+        val raw = prefs[KEY_HISTORY] ?: return emptyList<TvHistoryItem>().also { cachedHistory = it }
         return try {
             json.decodeFromString<List<TvHistoryItem>>(raw)
                 .sortedByDescending { it.watchedAt }
+                .also { cachedHistory = it }
         } catch (_: Exception) {
             emptyList()
         }
@@ -100,29 +107,31 @@ class TvHistoryRepository private constructor(private val context: Context) {
 
     suspend fun recordWatch(video: TvVideo, positionMs: Long = 0L, durationMs: Long = 0L) {
         if (video.id.isBlank()) return
-        val current = getHistory().toMutableList()
-        val existingIndex = current.indexOfFirst { it.videoId == video.id }
-        val existing = if (existingIndex >= 0) current.removeAt(existingIndex) else null
+        mutex.withLock {
+            val current = getHistory().toMutableList()
+            val existingIndex = current.indexOfFirst { it.videoId == video.id }
+            val existing = if (existingIndex >= 0) current.removeAt(existingIndex) else null
 
-        val newItem = TvHistoryItem(
-            videoId = video.id,
-            title = video.title,
-            channelTitle = video.channelTitle,
-            channelId = video.channelId,
-            thumbnail = video.thumbnail,
-            duration = video.duration,
-            viewsText = video.viewsText,
-            publishedText = video.publishedText,
-            avatarUrl = video.avatarUrl,
-            isLive = video.isLive,
-            watchedAt = System.currentTimeMillis(),
-            playbackPositionMs = if (positionMs > 0) positionMs else (existing?.playbackPositionMs ?: 0L),
-            durationMs = if (durationMs > 0) durationMs else (existing?.durationMs ?: 0L)
-        )
+            val newItem = TvHistoryItem(
+                videoId = video.id,
+                title = video.title,
+                channelTitle = video.channelTitle,
+                channelId = video.channelId,
+                thumbnail = video.thumbnail,
+                duration = video.duration,
+                viewsText = video.viewsText,
+                publishedText = video.publishedText,
+                avatarUrl = video.avatarUrl,
+                isLive = video.isLive,
+                watchedAt = System.currentTimeMillis(),
+                playbackPositionMs = if (positionMs > 0) positionMs else (existing?.playbackPositionMs ?: 0L),
+                durationMs = if (durationMs > 0) durationMs else (existing?.durationMs ?: 0L)
+            )
 
-        current.add(0, newItem)
-        val trimmed = current.take(MAX_HISTORY_ITEMS)
-        saveHistory(trimmed)
+            current.add(0, newItem)
+            val trimmed = current.take(MAX_HISTORY_ITEMS)
+            saveHistoryLocked(trimmed)
+        }
 
         // If Invidious auth token configured, sync to remote Invidious history
         syncRemoteAdd(video.id)
@@ -134,33 +143,42 @@ class TvHistoryRepository private constructor(private val context: Context) {
 
     suspend fun updateProgress(videoId: String, positionMs: Long, durationMs: Long) {
         if (videoId.isBlank() || positionMs < 0) return
-        val current = getHistory().toMutableList()
-        val index = current.indexOfFirst { it.videoId == videoId }
-        if (index >= 0) {
-            val item = current[index]
-            current[index] = item.copy(
-                playbackPositionMs = positionMs,
-                durationMs = if (durationMs > 0) durationMs else item.durationMs,
-                watchedAt = System.currentTimeMillis()
-            )
-            saveHistory(current)
+        mutex.withLock {
+            val current = getHistory().toMutableList()
+            val index = current.indexOfFirst { it.videoId == videoId }
+            if (index >= 0) {
+                val item = current[index]
+                current[index] = item.copy(
+                    playbackPositionMs = positionMs,
+                    durationMs = if (durationMs > 0) durationMs else item.durationMs,
+                    watchedAt = System.currentTimeMillis()
+                )
+                saveHistoryLocked(current)
+            }
         }
     }
 
     suspend fun removeFromHistory(videoId: String) {
-        val current = getHistory().toMutableList()
-        val changed = current.removeAll { it.videoId == videoId }
+        val changed = mutex.withLock {
+            val current = getHistory().toMutableList()
+            val removed = current.removeAll { it.videoId == videoId }
+            if (removed) saveHistoryLocked(current)
+            removed
+        }
         if (changed) {
-            saveHistory(current)
             syncRemoteDelete(videoId)
         }
     }
 
     suspend fun clearHistory() {
-        context.tvDataStore.edit { it.remove(KEY_HISTORY) }
+        mutex.withLock {
+            cachedHistory = emptyList()
+            context.tvDataStore.edit { it.remove(KEY_HISTORY) }
+        }
     }
 
-    private suspend fun saveHistory(items: List<TvHistoryItem>) {
+    private suspend fun saveHistoryLocked(items: List<TvHistoryItem>) {
+        cachedHistory = items
         val raw = json.encodeToString(items)
         context.tvDataStore.edit { it[KEY_HISTORY] = raw }
     }
@@ -208,7 +226,7 @@ class TvHistoryRepository private constructor(private val context: Context) {
             }
             if (newFromRemote.isNotEmpty()) {
                 val merged = (local + newFromRemote).sortedByDescending { it.watchedAt }.take(MAX_HISTORY_ITEMS)
-                saveHistory(merged)
+                mutex.withLock { saveHistoryLocked(merged) }
                 merged
             } else {
                 local
