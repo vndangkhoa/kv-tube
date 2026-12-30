@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { searchInnertube } from '../../../services/innertubeSearch';
 
 export const dynamic = 'force-dynamic';
 
@@ -228,17 +229,15 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Fallback: search for other shorts with this sound title or creator
+    // Fallback: search for other shorts with this sound title or creator via standalone Innertube
     if (soundTitle) {
-      const invidiousBase = (process.env.INVIDIOUS_URL || 'http://invidious:3000').replace(/\/+$/, '');
       const cleanTitle = soundTitle.replace(/^(?:Âm thanh gốc|Original Sound)\s*[-·:]*\s*/i, '').trim() || soundTitle;
-      const searchRes = await fetch(
-        `${invidiousBase}/api/v1/search?q=${encodeURIComponent(cleanTitle + ' #shorts')}&type=video&duration=short`,
-        { headers: { 'User-Agent': userAgent } }
-      );
-      if (searchRes.ok) {
-        const list = await searchRes.json();
-        if (Array.isArray(list)) {
+      const list = await searchInnertube({
+        q: cleanTitle + ' #shorts',
+        type: 'video',
+        duration: 'short',
+      }).catch(() => []);
+      if (Array.isArray(list) && list.length > 0) {
           const videos = list.slice(0, 15).map((v: any) => ({
             id: v.videoId || v.id,
             title: v.title || 'Short Video',
@@ -253,7 +252,6 @@ export async function POST(request: NextRequest) {
             },
             videos,
           });
-        }
       }
     }
 

@@ -51,6 +51,10 @@ export default function Header() {
   const [accountMenuView, setAccountMenuView] = useState<'main' | 'appearance' | 'location'>('main');
   const [selectedRegion, setSelectedRegion] = useState('VN');
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [ytAuth, setYtAuth] = useState<{
+    signedIn: boolean;
+    profile: { name: string; handle: string; avatar: string } | null;
+  }>({ signedIn: false, profile: null });
 
   const { themeMode, setThemeMode } = useTheme();
 
@@ -149,6 +153,29 @@ export default function Header() {
     };
     window.addEventListener('regionchange', handleRegionEvent);
     return () => window.removeEventListener('regionchange', handleRegionEvent);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const loadAuth = async () => {
+      try {
+        const res = await fetch('/api/auth/youtube', { cache: 'no-store' });
+        if (!res.ok) return;
+        const d = await res.json();
+        if (active) {
+          setYtAuth({
+            signedIn: Boolean(d?.signedIn),
+            profile: d?.profile || null,
+          });
+        }
+      } catch {}
+    };
+    loadAuth();
+    window.addEventListener('kv:auth-changed', loadAuth);
+    return () => {
+      active = false;
+      window.removeEventListener('kv:auth-changed', loadAuth);
+    };
   }, []);
 
   const handleSelectRegion = (code: string) => {
@@ -561,8 +588,16 @@ export default function Header() {
                   title="Account & preferences"
                   aria-label="Account and preferences"
                 >
-                  <div className="yt-avatar-circle">
-                    <span>K</span>
+                  <div className="yt-avatar-circle" style={{ overflow: 'hidden' }}>
+                    {ytAuth.signedIn && ytAuth.profile?.avatar ? (
+                      <img
+                        src={ytAuth.profile.avatar}
+                        alt={ytAuth.profile.name}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                    ) : (
+                      <span>{ytAuth.profile?.name?.[0]?.toUpperCase() || 'K'}</span>
+                    )}
                   </div>
                 </button>
 
@@ -571,18 +606,32 @@ export default function Header() {
                     {accountMenuView === 'main' && (
                       <>
                         <div className="yt-account-user-row">
-                          <div className="yt-avatar-circle large">
-                            <span>K</span>
+                          <div className="yt-avatar-circle large" style={{ overflow: 'hidden' }}>
+                            {ytAuth.signedIn && ytAuth.profile?.avatar ? (
+                              <img
+                                src={ytAuth.profile.avatar}
+                                alt={ytAuth.profile.name}
+                                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                              />
+                            ) : (
+                              <span>{ytAuth.profile?.name?.[0]?.toUpperCase() || 'K'}</span>
+                            )}
                           </div>
                           <div className="yt-account-user-meta">
-                            <div className="yt-account-name">Khoa Vo</div>
-                            <div className="yt-account-handle">Self-Hosted Workspace</div>
+                            <div className="yt-account-name">
+                              {ytAuth.signedIn ? ytAuth.profile?.name || 'YouTube Account' : 'Not signed in'}
+                            </div>
+                            <div className="yt-account-handle">
+                              {ytAuth.signedIn
+                                ? ytAuth.profile?.handle || 'Connected · Innertube v5.0'
+                                : 'Sign in required'}
+                            </div>
                             <Link
-                              href="/feed/library"
+                              href="/settings?tab=account"
                               className="yt-account-link"
                               onClick={() => setShowAccountMenu(false)}
                             >
-                              Open Library
+                              {ytAuth.signedIn ? 'Manage Google Account' : 'Sign in with Google'}
                             </Link>
                           </div>
                         </div>

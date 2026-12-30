@@ -9,6 +9,23 @@ import {
   fetchInnertubeSuggestions,
   searchInnertube,
 } from '../../../services/innertubeSearch';
+import {
+  buildDashManifest,
+  getAuthFeedInvidious,
+  getAuthHistoryInvidious,
+  getAuthSubscriptionsInvidious,
+  getCaptionWebVtt,
+  getChannelInvidious,
+  getChannelTabInvidious,
+  getCommentsInvidious,
+  getMixInvidious,
+  getPlaylistInvidious,
+  getPopularInvidious,
+  getStatsInvidious,
+  getTrendingInvidious,
+  getVideoInvidious,
+  resolveLatestVersionParamsLocal,
+} from '../../../services/innertubeEngine';
 
 export const dynamic = 'force-dynamic';
 
@@ -91,8 +108,8 @@ const PREFIX_CACHE_TTL_MS = 3 * 60 * 1000;
 const MAX_PREFIX_CACHE_ENTRIES = 16;
 const MAX_PREFIX_CACHE_BYTES = 16 * 1024 * 1024;
 const STARTUP_PREWARM_MAX_BPS = 750_000;
-// Direct CDN requests can use a different egress IP than Companion.
-const DIRECT_VIDEO_PROXY = process.env.KVTUBE_DIRECT_VIDEO_PROXY === '1';
+// Direct CDN requests share the standalone Innertube engine egress IP.
+const DIRECT_VIDEO_PROXY = process.env.KVTUBE_DIRECT_VIDEO_PROXY !== '0';
 const VIDEOPLAYBACK_POST_BODY = new Uint8Array([0x78, 0]);
 
 type StreamPrefixEntry = {
@@ -294,6 +311,15 @@ function getGooglevideoHeaders(clientName: string | null): Record<string, string
   } else if (clientName === 'IOS') {
     h['user-agent'] =
       'com.google.ios.youtube/19.32.8 (iPhone14,5; U; CPU iOS 17_6 like Mac OS X;)';
+  } else if (clientName === 'TVHTML5') {
+    h['user-agent'] =
+      'Mozilla/5.0 (DirectFB; Linux x86_64) Cobalt/4.13031-qa (unlike Gecko) Starboard/1';
+  } else if (clientName === 'VISIONOS') {
+    h['user-agent'] =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15';
+  } else if (clientName === 'ANDROID_VR') {
+    h['user-agent'] =
+      'com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
   } else {
     h['user-agent'] =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
@@ -1049,9 +1075,8 @@ async function handleProxy(req: NextRequest, pathParts: string[]) {
     }
   }
 
-  // Fast path: cache latest_version 302 params + serve initial prefix directly from googlevideo
+  // Fast path: resolve latest_version via standalone Innertube engine + stream directly from googlevideo
   if (
-    DIRECT_VIDEO_PROXY &&
     /^\/(companion\/)?latest_version\/?$/.test(subPath) &&
     (req.method === 'GET' || req.method === 'HEAD')
   ) {
@@ -1059,16 +1084,15 @@ async function handleProxy(req: NextRequest, pathParts: string[]) {
     const itag = req.nextUrl.searchParams.get('itag') || '18';
     if (vid) {
       try {
-        const resolvedParams = await resolveLatestVersionParams(vid, itag, getCompanionRoot(), req.signal);
+        const resolvedParams = await resolveLatestVersionParamsLocal(vid, itag);
         if (resolvedParams) {
           const fast = await handleDirectVideoPlayback(req, resolvedParams);
           if (fast) return fast;
-          LATEST_VERSION_CACHE.delete(`${vid}:${itag}`);
         }
       } catch {
         if (req.signal.aborted) return new NextResponse(null, { status: 499 });
-        LATEST_VERSION_CACHE.delete(`${vid}:${itag}`);
       }
+      return NextResponse.json({ error: `Could not resolve stream for ${vid}` }, { status: 502 });
     }
   }
 
@@ -1076,6 +1100,150 @@ async function handleProxy(req: NextRequest, pathParts: string[]) {
   const validCustomInstance = isValidCustomInstance(customInstance, req)
     ? customInstance!.trim().replace(/\/+$/, '')
     : null;
+
+  // Standalone Innertube Engine (v5.0) — handles all endpoints directly when no custom Invidious instance is requested
+  if (!validCustomInstance) {
+    const sp = req.nextUrl.searchParams;
+    const region = (sp.get('region') || 'VN').trim().toUpperCase();
+    const hl = sp.get('hl') || (region === 'VN' ? 'vi' : 'en');
+    const forceFresh = sp.get('fresh') === '1';
+    const corsJson = (payload: unknown, status = 200) =>
+      NextResponse.json(payload, {
+        status,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': status === 200 ? 'private, max-age=15' : 'no-store',
+          'x-kv-source': 'innertube-v5',
+        },
+      });
+
+    try {
+      if (subPath === '/api/v1/stats') {
+        return corsJson(getStatsInvidious());
+      }
+
+      if (subPath.startsWith('/api/manifest/dash/id/')) {
+        const vid = decodeURIComponent(subPath.slice('/api/manifest/dash/id/'.length).replace(/\.mpd$/i, '').split('/')[0]);
+        const xml = await buildDashManifest(vid);
+        if (!xml) {
+          return corsJson({ error: `No DASH formats available for ${vid}` }, 404);
+        }
+        prewarmDashInitialStreams(xml, req.headers.get('user-agent'));
+        return new NextResponse(req.method === 'HEAD' ? null : xml, {
+          status: 200,
+          headers: {
+            'content-type': 'application/dash+xml',
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'private, max-age=60',
+            'x-kv-source': 'innertube-v5',
+          },
+        });
+      }
+
+      if (subPath.startsWith('/api/v1/videos/')) {
+        const vid = decodeURIComponent(subPath.slice('/api/v1/videos/'.length).split('/')[0]);
+        const data = await getVideoInvidious(vid, region, hl, forceFresh);
+        const clean = { ...data };
+        if (Array.isArray(clean.captions)) {
+          clean.captions = clean.captions.map((c: any) => {
+            const { _baseUrl, ...rest } = c;
+            return rest;
+          });
+        }
+        return corsJson(clean);
+      }
+
+      if (subPath === '/api/v1/trending') {
+        return corsJson(await getTrendingInvidious(region, sp.get('type') || '', hl));
+      }
+
+      if (subPath === '/api/v1/popular') {
+        return corsJson(await getPopularInvidious(region));
+      }
+
+      if (subPath === '/api/v1/search/suggestions') {
+        const q = (sp.get('q') || '').trim();
+        const gl = region === 'GLOBAL' || region.length !== 2 ? 'US' : region;
+        return corsJson(q ? await fetchInnertubeSuggestions(q, hl, gl) : { query: '', suggestions: [] });
+      }
+
+      if (subPath === '/api/v1/search') {
+        const q = (sp.get('q') || '').trim();
+        if (!q) return corsJson([]);
+        const page = parseInt(sp.get('page') || '1', 10) || 1;
+        const items = await searchInnertube({
+          q,
+          page,
+          sort_by: sp.get('sort_by') || undefined,
+          date: sp.get('date') || undefined,
+          duration: sp.get('duration') || undefined,
+          type: sp.get('type') || undefined,
+          features: sp.get('features') || undefined,
+          region,
+          hl,
+        });
+        return corsJson(items);
+      }
+
+      if (subPath.startsWith('/api/v1/channels/')) {
+        const rest = subPath.slice('/api/v1/channels/'.length).split('/').filter(Boolean);
+        const cid = decodeURIComponent(rest[0] || '');
+        const tab = rest[1] || '';
+        if (!tab) return corsJson(await getChannelInvidious(cid, hl));
+        return corsJson(await getChannelTabInvidious(cid, tab));
+      }
+
+      if (subPath.startsWith('/api/v1/comments/')) {
+        const vid = decodeURIComponent(subPath.slice('/api/v1/comments/'.length).split('/')[0]);
+        return corsJson(await getCommentsInvidious(vid));
+      }
+
+      if (subPath.startsWith('/api/v1/playlists/')) {
+        const pid = decodeURIComponent(subPath.slice('/api/v1/playlists/'.length).split('/')[0]);
+        return corsJson(await getPlaylistInvidious(pid));
+      }
+
+      if (subPath.startsWith('/api/v1/mixes/')) {
+        const rdid = decodeURIComponent(subPath.slice('/api/v1/mixes/'.length).split('/')[0]);
+        return corsJson(await getMixInvidious(rdid));
+      }
+
+      if (subPath.startsWith('/api/v1/captions/')) {
+        const vid = decodeURIComponent(subPath.slice('/api/v1/captions/'.length).split('/')[0]);
+        const vtt = await getCaptionWebVtt(vid, sp.get('lang') || undefined, sp.get('label') || undefined);
+        if (!vtt) return new NextResponse('', { status: 404 });
+        return new NextResponse(vtt, {
+          status: 200,
+          headers: {
+            'content-type': 'text/vtt; charset=utf-8',
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'private, max-age=300',
+          },
+        });
+      }
+
+      if (subPath === '/api/v1/auth/subscriptions') {
+        return corsJson(await getAuthSubscriptionsInvidious());
+      }
+      if (subPath === '/api/v1/auth/feed' || subPath === '/api/v1/auth/feed/unseen') {
+        return corsJson(await getAuthFeedInvidious());
+      }
+      if (subPath === '/api/v1/auth/history') {
+        return corsJson(await getAuthHistoryInvidious());
+      }
+      if (subPath === '/api/v1/auth/notifications') {
+        return corsJson([]);
+      }
+      if (subPath === '/api/v1/auth/playlists') {
+        return corsJson([]);
+      }
+      if (isAuthApi) {
+        return corsJson({ ok: true });
+      }
+    } catch (err: any) {
+      return corsJson({ error: err?.message || 'Innertube error' }, 502);
+    }
+  }
 
   const cacheTtls =
     req.method === 'GET' && !isAuthApi && !isStreamOrMediaPath && !req.headers.get('range')

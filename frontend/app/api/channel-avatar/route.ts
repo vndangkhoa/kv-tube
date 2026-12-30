@@ -1,17 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getChannelInvidious } from '../../services/innertubeEngine';
 
 const avatarCache = new Map<string, { buffer: ArrayBuffer; contentType: string; timestamp: number }>();
 const CACHE_TTL = 7 * 24 * 60 * 60 * 1000; // 7 days in memory
-
-const INVIDIOUS_FALLBACKS = Array.from(
-  new Set(
-    [
-      process.env.INVIDIOUS_URL?.trim().replace(/\/+$/, ''),
-      'http://invidious:3000',
-      'http://kvtube-invidious:3000',
-    ].filter(Boolean) as string[]
-  )
-);
 
 async function resolveAvatarUrl(channelId: string): Promise<string | null> {
   const cleanId = channelId.trim();
@@ -56,35 +47,16 @@ async function resolveAvatarUrl(channelId: string): Promise<string | null> {
     }
   } catch {}
 
-  // 2. Try Invidious channel API with multi-node resilient fallback
-  for (const base of INVIDIOUS_FALLBACKS) {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3000);
-
-      const res = await fetch(`${base}/api/v1/channels/${encodeURIComponent(cleanId)}`, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) KV-Tube',
-          Accept: 'application/json',
-        },
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
-
-      if (res.ok) {
-        const data = await res.json();
-        const thumbs = data.authorThumbnails;
-        if (Array.isArray(thumbs) && thumbs.length > 0) {
-          const medium = thumbs.find((t: any) => t.width >= 76 && t.width <= 176);
-          const u = medium?.url || thumbs[thumbs.length - 1]?.url || thumbs[0]?.url;
-          if (u) return u.startsWith('//') ? 'https:' + u : u;
-        } else if (data.authorThumbnail) {
-          const u = data.authorThumbnail;
-          return u.startsWith('//') ? 'https:' + u : u;
-        }
-      }
-    } catch {}
-  }
+  // 2. Try standalone Innertube channel API fallback
+  try {
+    const data = await getChannelInvidious(cleanId);
+    const thumbs = data?.authorThumbnails;
+    if (Array.isArray(thumbs) && thumbs.length > 0) {
+      const medium = thumbs.find((t: any) => t.width >= 76 && t.width <= 176);
+      const u = medium?.url || thumbs[thumbs.length - 1]?.url || thumbs[0]?.url;
+      if (u) return u.startsWith('//') ? 'https:' + u : u;
+    }
+  } catch {}
 
   return null;
 }

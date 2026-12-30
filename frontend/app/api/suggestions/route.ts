@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getVideoInvidious } from '../../services/innertubeEngine';
 
 export const dynamic = 'force-dynamic';
 
@@ -94,24 +95,19 @@ async function handleSuggestions(seeds: string[], exclude: string[], limit: numb
     }
   }
 
-  // 2. Fallback: Query Invidious API for related videos across seeds
+  // 2. Fallback: Query standalone Innertube for related videos across seeds
   if (seeds.length === 0) {
     return NextResponse.json({ suggestions: [], source: 'empty' });
   }
 
-  const invidiousUrl = process.env.INVIDIOUS_URL || 'http://invidious:3000';
   const effectiveSeeds = seeds.slice(0, 3);
 
   try {
     const pools: VideoSuggestionItem[][] = await Promise.all(
       effectiveSeeds.map(async (seedId) => {
         try {
-          const res = await fetch(`${invidiousUrl}/api/v1/videos/${encodeURIComponent(seedId)}`, {
-            signal: AbortSignal.timeout(3000),
-          });
-          if (!res.ok) return [];
-          const videoData = await res.json();
-          const recommended = videoData.recommendedVideos || [];
+          const videoData = await getVideoInvidious(seedId);
+          const recommended = videoData?.recommendedVideos || [];
           return recommended.map((r: any) => ({
             id: r.videoId,
             title: r.title || 'Untitled',

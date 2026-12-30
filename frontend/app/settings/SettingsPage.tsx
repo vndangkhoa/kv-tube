@@ -128,11 +128,73 @@ export default function SettingsPage() {
   const [pairStatus, setPairStatus] = useState<'idle' | 'ok' | 'fail'>('idle');
   const [pairMessage, setPairMessage] = useState<string | null>(null);
 
-  // Initialize Client Preferences
+  // Google / YouTube OAuth 2.0 Device Code Sign-In (Standalone Innertube v5.0)
+  const [isSetupRedirect, setIsSetupRedirect] = useState(false);
+  const [ytAuth, setYtAuth] = useState<{
+    loaded: boolean;
+    signedIn: boolean;
+    requireLogin: boolean;
+    profile: { name: string; handle: string; avatar: string } | null;
+    expiresAt: number | null;
+    mode: string | null;
+    version: string;
+  }>({
+    loaded: false,
+    signedIn: false,
+    requireLogin: true,
+    profile: null,
+    expiresAt: null,
+    mode: null,
+    version: '5.0.0',
+  });
+  const [ytDeviceFlow, setYtDeviceFlow] = useState<{
+    deviceCode: string;
+    userCode: string;
+    verificationUrl: string;
+    expiresAt: number;
+    interval: number;
+  } | null>(null);
+  const [ytAuthBusy, setYtAuthBusy] = useState(false);
+  const [ytAuthError, setYtAuthError] = useState<string | null>(null);
+  const [ytAuthCopied, setYtAuthCopied] = useState(false);
+  const [ytCountdown, setYtCountdown] = useState(0);
+  const [showAdvancedOAuth, setShowAdvancedOAuth] = useState(false);
+  const [oauthClientId, setOauthClientId] = useState('');
+  const [oauthClientSecret, setOauthClientSecret] = useState('');
+
+  const refreshYtAuth = useCallback(async () => {
+    try {
+      const res = await fetch('/api/auth/youtube', { cache: 'no-store' });
+      if (!res.ok) return;
+      const d = await res.json();
+      setYtAuth({
+        loaded: true,
+        signedIn: Boolean(d?.signedIn),
+        requireLogin: Boolean(d?.requireLogin),
+        profile: d?.profile || null,
+        expiresAt: d?.expiresAt || null,
+        mode: d?.mode || null,
+        version: d?.version || '5.0.0',
+      });
+    } catch {
+      setYtAuth((prev) => ({ ...prev, loaded: true }));
+    }
+  }, []);
+
+  // Initialize Client Preferences & URL query params
   useEffect(() => {
     setInvidiousUrl(invidious.getInstanceUrl());
     setInvidiousToken(invidious.getToken() || '');
     try {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get('tab');
+      if (tabParam && ['playback', 'appearance', 'account', 'devices', 'instance'].includes(tabParam)) {
+        setActiveTab(tabParam as any);
+      }
+      if (params.get('setup') === '1') {
+        setIsSetupRedirect(true);
+        setActiveTab('account');
+      }
       const q = localStorage.getItem('kv_default_quality');
       if (q) setDefaultQuality(q);
       const sb = localStorage.getItem('kv_sponsorblock_enabled');
@@ -140,7 +202,126 @@ export default function SettingsPage() {
       const ryd = localStorage.getItem('kv_ryd_enabled');
       if (ryd !== null) setRydEnabled(ryd === 'true');
     } catch {}
-  }, []);
+    refreshYtAuth();
+  }, [refreshYtAuth]);
+
+  // Poll Google Device Code status while active
+  useEffect(() => {
+    if (!ytDeviceFlow) return;
+    let cancelled = false;
+    let delayMs = Math.max(2000, ytDeviceFlow.interval * 1000);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const tick = setInterval(() => {
+      const rem = Math.max(0, Math.floor((ytDeviceFlow.expiresAt - Date.now()) / 1000));
+      setYtCountdown(rem);
+    }, 1000);
+    setYtCountdown(Math.max(0, Math.floor((ytDeviceFlow.expiresAt - Date.now()) / 1000)));
+
+    const pollOnce = async () => {
+      if (cancelled) return;
+      if (Date.now() > ytDeviceFlow.expiresAt) {
+        setYtDeviceFlow(null);
+        setYtAuthError('Device code expired. Click "Sign in with Google" to get a new code.');
+        return;
+      }
+      try {
+        const res = await fetch('/api/auth/youtube', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'poll',
+            deviceCode: ytDeviceFlow.deviceCode,
+            clientId: oauthClientId.trim() || undefined,
+            clientSecret: oauthClientSecret.trim() || undefined,
+          }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (cancelled) return;
+        if (d.status === 'signed_in') {
+          setYtDeviceFlow(null);
+          setYtAuthError(null);
+          setIsSetupRedirect(false);
+          await refreshYtAuth();
+          window.dispatchEvent(new Event('kv:auth-changed'));
+          return;
+        }
+        if (d.status === 'expired') {
+          setYtDeviceFlow(null);
+          setYtAuthError(d.error || 'Authorization expired or denied.');
+          return;
+        }
+        if (d.slowDown) delayMs = Math.min(15000, delayMs + 2000);
+      } catch {}
+      if (!cancelled) timer = setTimeout(pollOnce, delayMs);
+    };
+
+    timer = setTimeout(pollOnce, delayMs);
+    return () => {
+      cancelled = true;
+      clearInterval(tick);
+      if (timer) clearTimeout(timer);
+    };
+  }, [ytDeviceFlow, oauthClientId, oauthClientSecret, refreshYtAuth]);
+
+  const handleStartGoogleLogin = async () => {
+    setYtAuthBusy(true);
+    setYtAuthError(null);
+    setYtAuthCopied(false);
+    try {
+      const res = await fetch('/api/auth/youtube', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'start',
+          clientId: oauthClientId.trim() || undefined,
+          clientSecret: oauthClientSecret.trim() || undefined,
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.deviceCode || !d.userCode) {
+        throw new Error(d.error || `Failed to start Google device sign-in (HTTP ${res.status})`);
+      }
+      setYtDeviceFlow({
+        deviceCode: d.deviceCode,
+        userCode: d.userCode,
+        verificationUrl: d.verificationUrl || 'https://www.google.com/device',
+        expiresAt: Date.now() + (Number(d.expiresIn || 1800) * 1000),
+        interval: Math.max(2, Number(d.interval || 5)),
+      });
+    } catch (err: any) {
+      setYtAuthError(err?.message || 'Could not start Google sign-in.');
+    } finally {
+      setYtAuthBusy(false);
+    }
+  };
+
+  const handleGoogleSignOut = async () => {
+    setYtAuthBusy(true);
+    setYtAuthError(null);
+    try {
+      await fetch('/api/auth/youtube', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'signout' }),
+      });
+      await refreshYtAuth();
+      window.dispatchEvent(new Event('kv:auth-changed'));
+    } catch (err: any) {
+      setYtAuthError(err?.message || 'Failed to sign out.');
+    } finally {
+      setYtAuthBusy(false);
+    }
+  };
+
+  const handleCopyUserCode = async () => {
+    if (!ytDeviceFlow?.userCode) return;
+    try {
+      await navigator.clipboard.writeText(ytDeviceFlow.userCode);
+      setYtAuthCopied(true);
+      setTimeout(() => setYtAuthCopied(false), 2500);
+    } catch {}
+  };
 
   const handleSaveInstance = async () => {
     setInstanceStatus('testing');
@@ -463,6 +644,30 @@ export default function SettingsPage() {
 
       {/* 2. Right Content Pane */}
       <main className="yt-settings-main-pane">
+        {(isSetupRedirect || (ytAuth.loaded && ytAuth.requireLogin && !ytAuth.signedIn)) && (
+          <div
+            style={{
+              marginBottom: '20px',
+              padding: '14px 18px',
+              borderRadius: '14px',
+              border: '1px solid rgba(255, 149, 0, 0.45)',
+              backgroundColor: 'rgba(255, 149, 0, 0.12)',
+              color: 'var(--yt-text-primary)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              fontSize: '14px',
+            }}
+          >
+            <IoShieldCheckmarkOutline size={22} style={{ color: '#ff9f0a', flexShrink: 0 }} />
+            <div>
+              <strong>Google sign-in is required to activate KV-Tube on this deployment.</strong>{' '}
+              <span style={{ color: 'var(--yt-text-secondary)' }}>
+                Sign in with your Google / YouTube account below using the Device Code flow so requests run with your authenticated session instead of triggering anti-bot checks.
+              </span>
+            </div>
+          </div>
+        )}
         {/* TAB 1: PLAYBACK AND PERFORMANCE */}
         {activeTab === 'playback' && (
           <div>
@@ -613,13 +818,219 @@ export default function SettingsPage() {
         {activeTab === 'account' && (
           <div>
             <div className="yt-settings-pane-header">
-              <h1 className="yt-settings-pane-title">Account & sync</h1>
-              <p className="yt-settings-pane-desc">Manage your Invidious account session token to sync subscriptions, history, and playlists</p>
+              <h1 className="yt-settings-pane-title">Account &amp; sync</h1>
+              <p className="yt-settings-pane-desc">Sign in with your Google / YouTube account using OAuth 2.0 Device Code — required for standalone Innertube playback and anti-bot reliability</p>
+            </div>
+
+            {/* Primary Card: Google / YouTube Account (Device Sign-In) */}
+            <div className="yt-settings-section-card" style={{ marginBottom: '20px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                <div>
+                  <h2 className="yt-settings-section-heading">Google / YouTube Account (Device Sign-In)</h2>
+                  <p className="yt-settings-section-subtext">
+                    Authorize this server directly via google.com/device. Your refresh token is saved privately on disk (0600) and never exposed to browsers.
+                  </p>
+                </div>
+                {ytAuth.signedIn ? (
+                  <span
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      backgroundColor: 'rgba(48, 209, 88, 0.16)',
+                      color: '#30d158',
+                      border: '1px solid rgba(48, 209, 88, 0.35)',
+                    }}
+                  >
+                    Connected · Authenticated Innertube
+                  </span>
+                ) : (
+                  <span
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      backgroundColor: 'rgba(255, 159, 10, 0.16)',
+                      color: '#ff9f0a',
+                      border: '1px solid rgba(255, 159, 10, 0.35)',
+                    }}
+                  >
+                    {ytAuth.requireLogin ? 'Sign-in Required' : 'Signed Out'}
+                  </span>
+                )}
+              </div>
+
+              {ytAuth.signedIn ? (
+                <div style={{ marginTop: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                    <div
+                      style={{
+                        width: '48px',
+                        height: '48px',
+                        borderRadius: '50%',
+                        overflow: 'hidden',
+                        background: 'var(--yt-hover)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontWeight: 700,
+                        fontSize: '18px',
+                      }}
+                    >
+                      {ytAuth.profile?.avatar ? (
+                        <img
+                          src={ytAuth.profile.avatar}
+                          alt={ytAuth.profile.name}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                      ) : (
+                        <span>{ytAuth.profile?.name?.[0]?.toUpperCase() || 'Y'}</span>
+                      )}
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: '15px', color: 'var(--yt-text-primary)' }}>
+                        {ytAuth.profile?.name || 'YouTube Account'}
+                      </div>
+                      <div style={{ fontSize: '13px', color: 'var(--yt-text-secondary)' }}>
+                        {ytAuth.profile?.handle || 'Authenticated session active'}
+                        {ytAuth.expiresAt
+                          ? ` · Refreshes automatically (current token until ${new Date(ytAuth.expiresAt).toLocaleTimeString()})`
+                          : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '10px' }}>
+                    <Link href="/" className="yt-btn-pill-primary" style={{ textDecoration: 'none' }}>
+                      Start Watching
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={handleGoogleSignOut}
+                      disabled={ytAuthBusy}
+                      className="yt-btn-pill-secondary"
+                      style={{ color: '#ff453a' }}
+                    >
+                      {ytAuthBusy ? 'Signing out...' : 'Sign out'}
+                    </button>
+                  </div>
+                </div>
+              ) : ytDeviceFlow ? (
+                <div style={{ marginTop: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  <div style={{ fontSize: '14px', color: 'var(--yt-text-secondary)' }}>
+                    1. Copy the code below &nbsp;·&nbsp; 2. Open{' '}
+                    <a
+                      href={ytDeviceFlow.verificationUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: '#0a84ff', fontWeight: 600 }}
+                    >
+                      {ytDeviceFlow.verificationUrl.replace(/^https?:\/\//, '')}
+                    </a>{' '}
+                    &nbsp;·&nbsp; 3. Paste the code and approve access.
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                    <div
+                      className="yt-pairing-display-box"
+                      style={{
+                        fontSize: '28px',
+                        letterSpacing: '6px',
+                        padding: '14px 24px',
+                        fontFamily: 'monospace',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {ytDeviceFlow.userCode}
+                    </div>
+                    <button type="button" onClick={handleCopyUserCode} className="yt-btn-pill-secondary">
+                      <IoCopyOutline size={16} />
+                      <span>{ytAuthCopied ? 'Copied!' : 'Copy code'}</span>
+                    </button>
+                    <a
+                      href={ytDeviceFlow.verificationUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="yt-btn-pill-primary"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      Open google.com/device
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setYtDeviceFlow(null)}
+                      className="yt-btn-pill-secondary"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+
+                  <div style={{ fontSize: '13px', color: 'var(--yt-text-secondary)' }}>
+                    Waiting for Google authorization... (expires in {Math.floor(ytCountdown / 60)}:
+                    {String(ytCountdown % 60).padStart(2, '0')})
+                  </div>
+                </div>
+              ) : (
+                <div style={{ marginTop: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={handleStartGoogleLogin}
+                      disabled={ytAuthBusy}
+                      className="yt-btn-pill-primary"
+                    >
+                      {ytAuthBusy ? 'Requesting device code...' : 'Sign in with Google'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvancedOAuth((v) => !v)}
+                      className="yt-btn-pill-secondary"
+                    >
+                      {showAdvancedOAuth ? 'Hide advanced OAuth' : 'Advanced: Custom Google Cloud OAuth Client'}
+                    </button>
+                  </div>
+
+                  {showAdvancedOAuth && (
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                        gap: '10px',
+                        padding: '14px',
+                        borderRadius: '12px',
+                        backgroundColor: 'var(--yt-hover)',
+                      }}
+                    >
+                      <input
+                        type="text"
+                        value={oauthClientId}
+                        onChange={(e) => setOauthClientId(e.target.value)}
+                        placeholder="Optional OAuth TV Client ID"
+                        className="yt-input-field"
+                      />
+                      <input
+                        type="password"
+                        value={oauthClientSecret}
+                        onChange={(e) => setOauthClientSecret(e.target.value)}
+                        placeholder="Optional OAuth TV Client Secret"
+                        className="yt-input-field"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {ytAuthError && (
+                <div style={{ marginTop: '12px', fontSize: '13px', color: '#ff453a', fontWeight: 500 }}>
+                  {ytAuthError}
+                </div>
+              )}
             </div>
 
             <div className="yt-settings-section-card">
-              <h2 className="yt-settings-section-heading">Session credentials</h2>
-              <p className="yt-settings-section-subtext">Connect your existing Invidious account without entering Google passwords</p>
+              <h2 className="yt-settings-section-heading">Optional legacy Invidious token</h2>
+              <p className="yt-settings-section-subtext">Only needed if you manually connect an external Invidious instance under Backend &amp; diagnostics</p>
 
               <div style={{ marginTop: '16px' }}>
                 <label className="yt-settings-item-label" style={{ display: 'block', marginBottom: '8px' }}>
@@ -638,7 +1049,7 @@ export default function SettingsPage() {
                     type="button"
                     onClick={handleSaveToken}
                     disabled={tokenStatus === 'testing'}
-                    className="yt-btn-pill-primary"
+                    className="yt-btn-pill-secondary"
                   >
                     {tokenStatus === 'testing' ? 'Verifying...' : 'Save & Verify'}
                   </button>
@@ -767,14 +1178,40 @@ export default function SettingsPage() {
         {activeTab === 'instance' && (
           <div>
             <div className="yt-settings-pane-header">
-              <h1 className="yt-settings-pane-title">Backend & diagnostics</h1>
-              <p className="yt-settings-pane-desc">Invidious instance endpoints, yt-dlp binary status, and network connectivity tests</p>
+              <h1 className="yt-settings-pane-title">Backend &amp; diagnostics</h1>
+              <p className="yt-settings-pane-desc">Standalone Innertube Engine (v5.0) — zero Invidious or Companion backend required</p>
             </div>
 
-            {/* Invidious Instance */}
+            {/* Standalone Innertube Engine Status */}
+            <div className="yt-settings-section-card" style={{ marginBottom: '20px' }}>
+              <h2 className="yt-settings-section-heading">Standalone Innertube Engine (v5.0)</h2>
+              <p className="yt-settings-section-subtext">Direct YouTube Innertube API + built-in MPEG-DASH manifest generator</p>
+
+              <div className="yt-settings-item-row">
+                <div className="yt-settings-item-info">
+                  <div className="yt-settings-item-label">Engine status</div>
+                  <div className="yt-settings-item-desc">
+                    {ytAuth.signedIn
+                      ? `Connected as ${ytAuth.profile?.name || 'YouTube Account'} (v${ytAuth.version})`
+                      : ytAuth.requireLogin
+                        ? 'Sign-in required — authorize in Account & sync'
+                        : `Anonymous mode (v${ytAuth.version})`}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('account')}
+                  className="yt-btn-pill-secondary"
+                >
+                  {ytAuth.signedIn ? 'Manage Account' : 'Sign in with Google'}
+                </button>
+              </div>
+            </div>
+
+            {/* Optional Custom Invidious Instance */}
             <div className="yt-settings-section-card">
-              <h2 className="yt-settings-section-heading">Invidious instance URL</h2>
-              <p className="yt-settings-section-subtext">API server providing search, channel feeds, and video metadata</p>
+              <h2 className="yt-settings-section-heading">Optional external Invidious URL</h2>
+              <p className="yt-settings-section-subtext">Leave empty to use the built-in standalone Innertube engine</p>
 
               <div style={{ display: 'flex', gap: '10px', marginTop: '16px' }}>
                 <input

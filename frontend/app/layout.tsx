@@ -8,6 +8,7 @@ import HamburgerMenu from './components/HamburgerMenu';
 import MainContent from './components/MainContent';
 import OrientationGuard from './components/OrientationGuard';
 import PersistentPlayer from './components/PersistentPlayer';
+import AuthGate from './components/AuthGate';
 import { PlayerProvider } from './context/PlayerContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { SidebarProvider } from './context/SidebarContext';
@@ -118,7 +119,7 @@ export default function RootLayout({
               <Sidebar />
               <HamburgerMenu />
               <MainContent>
-                {children}
+                <AuthGate>{children}</AuthGate>
               </MainContent>
               <div id="mini-player-mount" />
               <PersistentPlayer />

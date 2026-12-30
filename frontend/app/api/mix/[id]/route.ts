@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getVideoInvidious } from '../../../services/innertubeEngine';
 
 export const dynamic = 'force-dynamic';
 
@@ -122,14 +123,10 @@ export async function GET(
     console.warn('[api/mix] InnerTube fetch error:', ytErr);
   }
 
-  // 3. Fallback: Query Invidious related videos to synthesize a radio
+  // 3. Fallback: Query standalone Innertube related videos to synthesize a radio
   try {
-    const invidiousUrl = process.env.INVIDIOUS_URL || 'http://invidious:3000';
-    const invRes = await fetch(`${invidiousUrl}/api/v1/videos/${encodeURIComponent(videoId)}`, {
-      signal: AbortSignal.timeout(4000),
-    });
-    if (invRes.ok) {
-      const invData = await invRes.json();
+    const invData = await getVideoInvidious(videoId);
+    if (invData) {
       const recs = invData.recommendedVideos || [];
       const videos = [
         {

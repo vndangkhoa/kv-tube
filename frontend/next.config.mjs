@@ -12,6 +12,7 @@ const nextConfig = {
     },
     reactStrictMode: true,
     devIndicators: false,
+    serverExternalPackages: ['youtubei.js'],
     typescript: { ignoreBuildErrors: false },
     images: {
         remotePatterns: [
