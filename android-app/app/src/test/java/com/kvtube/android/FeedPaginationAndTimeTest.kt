@@ -148,16 +148,13 @@ class FeedPaginationAndTimeTest {
     }
 
     @Test
-    fun checkTokenReturnsNoTokenWhenUrlSetWithoutAuthAndUnreachableWhenBlank() = runTest {
+    fun checkTokenReturnsNoTokenWithoutAuthManager() = runTest {
         val client = HttpClient()
         val json = Json { ignoreUnknownKeys = true }
         val api = KVApi(client, json)
 
-        assertEquals(KVApi.TokenCheck.UNREACHABLE, api.checkToken())
-
-        api.setServerUrl("https://u.khoavo.vndns.net")
-        api.setToken("")
         assertEquals(KVApi.TokenCheck.NO_TOKEN, api.checkToken())
+        assertTrue(api.checkServerStatus())
         client.close()
     }
 

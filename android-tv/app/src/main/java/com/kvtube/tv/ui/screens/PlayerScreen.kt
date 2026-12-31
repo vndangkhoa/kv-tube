@@ -163,13 +163,8 @@ fun PlayerScreen(
     var triedInnerTubeFallback by remember { mutableStateOf(false) }
 
     fun startFastDash(id: String, startPositionMs: Long = 0L) {
-        val manifest = vm.dashManifestUrl(id)
-        if (playbackManager.playDashFast(manifest, startPositionMs)) {
-            fastDashVideoId = id.trim()
-            playerError = null
-        } else {
-            fastDashVideoId = null
-        }
+        // Standalone Innertube mode (v2.0.0-tv): do not request an Invidious gateway DASH URL.
+        fastDashVideoId = null
     }
 
     fun loadAndPlay(id: String) {
@@ -592,22 +587,44 @@ fun PlayerScreen(
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Text(
-                            text = "Invidious backend may be temporarily unavailable. Try another video or retry.",
+                            text = if (state.loginRequired) {
+                                "YouTube requested anti-bot verification. Sign in with Google to play this video."
+                            } else {
+                                "Could not load video streams directly from YouTube. Retry or sign in with Google."
+                            },
                             color = YTTextSecondary,
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        Button(
-                            onClick = ::retryPlayback,
-                            modifier = Modifier.focusRequester(errorRetryFocusRequester),
-                            shape = ButtonDefaults.shape(CircleShape),
-                            colors = ButtonDefaults.colors(
-                                containerColor = YTChip,
-                                contentColor = YTTextPrimary,
-                                focusedContainerColor = YTFocus,
-                                focusedContentColor = YTFocusInk,
-                            ),
-                        ) {
-                            Text("Retry", fontWeight = FontWeight.Bold)
+                        val tvNav = com.kvtube.tv.ui.navigation.LocalTvNav.current
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (state.loginRequired) {
+                                Button(
+                                    onClick = { tvNav.navigate("google_login") { launchSingleTop = true } },
+                                    modifier = Modifier.focusRequester(errorRetryFocusRequester),
+                                    shape = ButtonDefaults.shape(CircleShape),
+                                    colors = ButtonDefaults.colors(
+                                        containerColor = YTBrandRed,
+                                        contentColor = YTTextPrimary,
+                                        focusedContainerColor = YTFocus,
+                                        focusedContentColor = YTFocusInk,
+                                    ),
+                                ) {
+                                    Text("Sign in with Google", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Button(
+                                onClick = ::retryPlayback,
+                                modifier = if (!state.loginRequired) Modifier.focusRequester(errorRetryFocusRequester) else Modifier,
+                                shape = ButtonDefaults.shape(CircleShape),
+                                colors = ButtonDefaults.colors(
+                                    containerColor = YTChip,
+                                    contentColor = YTTextPrimary,
+                                    focusedContainerColor = YTFocus,
+                                    focusedContentColor = YTFocusInk,
+                                ),
+                            ) {
+                                Text("Retry", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

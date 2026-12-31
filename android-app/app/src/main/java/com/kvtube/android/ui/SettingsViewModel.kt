@@ -49,8 +49,19 @@ class SettingsViewModel @Inject constructor(
     private val pairApi: PairApi,
     private val updateManager: UpdateManager,
     private val subscriptionRepository: com.kvtube.android.data.repository.SubscriptionRepository,
-    private val playbackManager: com.kvtube.android.player.PlaybackManager
+    private val playbackManager: com.kvtube.android.player.PlaybackManager,
+    val authManager: com.kvtube.android.data.auth.YouTubeAuthManager
 ) : ViewModel() {
+
+    val authState: StateFlow<com.kvtube.android.data.auth.YouTubeAuthState> = authManager.authState
+
+    fun signOutGoogle() {
+        viewModelScope.launch {
+            authManager.signOut()
+            subscriptionRepository.clearCache()
+            _uiState.value = _uiState.value.copy(saveMessage = "Signed out of Google")
+        }
+    }
 
     companion object {
         /** Pairing codes live on the KV-Tube web frontend, not on raw
@@ -77,9 +88,6 @@ class SettingsViewModel @Inject constructor(
                 region = sRegion
             )
             refreshCacheSize()
-            if (sUrl.isNotBlank()) {
-                testConnection(sUrl)
-            }
         }
         viewModelScope.launch {
             settingsDataStore.savedServerUrls.collect { saved ->

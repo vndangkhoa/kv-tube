@@ -80,9 +80,9 @@ object TvUpdateManager {
                 if (assets != null) {
                     apkUrl = findBestApkUrl(assets)
                 }
-                // If no apk asset, fallback to generic download URL pattern
+                // If no apk asset, fallback to tv.vndns.net / syno.vndns.net mirror
                 if (apkUrl.isBlank()) {
-                    apkUrl = "https://github.com/vndangkhoa/kv-tube/releases/download/$tagName/kv-tube-tv.apk"
+                    apkUrl = "https://tv.vndns.net/uploads/kv-tube.apk"
                 }
                 TvUpdateInfo(
                     latestVersion = latestVer,

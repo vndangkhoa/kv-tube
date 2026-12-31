@@ -31,6 +31,17 @@ class SettingsDataStore @Inject constructor(
         val REGION = stringPreferencesKey("region")
         val LAST_SUB_SEEN = longPreferencesKey("last_subscription_seen_ms")
 
+        // Google OAuth 2.0 Device Flow (standalone anti-bot bypass)
+        val YT_ACCESS_TOKEN = stringPreferencesKey("yt_access_token")
+        val YT_REFRESH_TOKEN = stringPreferencesKey("yt_refresh_token")
+        val YT_EXPIRES_AT = longPreferencesKey("yt_expires_at")
+        val YT_CLIENT_ID = stringPreferencesKey("yt_client_id")
+        val YT_CLIENT_SECRET = stringPreferencesKey("yt_client_secret")
+        val YT_PROFILE_NAME = stringPreferencesKey("yt_profile_name")
+        val YT_PROFILE_HANDLE = stringPreferencesKey("yt_profile_handle")
+        val YT_PROFILE_AVATAR = stringPreferencesKey("yt_profile_avatar")
+        val YT_LOGIN_SKIPPED = booleanPreferencesKey("yt_login_skipped")
+
         // No hardcoded host: the app only ever talks to the server the user
         // enters in Settings. Empty means "not configured yet".
         // The KV-Tube web gateway (Next.js) in front of Invidious. It serves the
@@ -160,6 +171,74 @@ class SettingsDataStore @Inject constructor(
     suspend fun setLastSubscriptionSeenMillis(millis: Long) {
         context.dataStore.edit { preferences ->
             preferences[LAST_SUB_SEEN] = millis
+        }
+    }
+
+    data class StoredOAuth(
+        val accessToken: String = "",
+        val refreshToken: String = "",
+        val expiresAt: Long = 0L,
+        val clientId: String = "",
+        val clientSecret: String = "",
+        val profileName: String = "",
+        val profileHandle: String = "",
+        val profileAvatar: String = "",
+        val loginSkipped: Boolean = false
+    )
+
+    val oauthFlow: Flow<StoredOAuth> = context.dataStore.data.map { p ->
+        StoredOAuth(
+            accessToken = p[YT_ACCESS_TOKEN].orEmpty(),
+            refreshToken = p[YT_REFRESH_TOKEN].orEmpty(),
+            expiresAt = p[YT_EXPIRES_AT] ?: 0L,
+            clientId = p[YT_CLIENT_ID].orEmpty(),
+            clientSecret = p[YT_CLIENT_SECRET].orEmpty(),
+            profileName = p[YT_PROFILE_NAME].orEmpty(),
+            profileHandle = p[YT_PROFILE_HANDLE].orEmpty(),
+            profileAvatar = p[YT_PROFILE_AVATAR].orEmpty(),
+            loginSkipped = p[YT_LOGIN_SKIPPED] == true
+        )
+    }
+
+    suspend fun saveOAuth(
+        accessToken: String,
+        refreshToken: String,
+        expiresAt: Long,
+        clientId: String,
+        clientSecret: String,
+        profileName: String,
+        profileHandle: String,
+        profileAvatar: String
+    ) {
+        context.dataStore.edit { p ->
+            p[YT_ACCESS_TOKEN] = accessToken
+            if (refreshToken.isNotBlank()) p[YT_REFRESH_TOKEN] = refreshToken
+            p[YT_EXPIRES_AT] = expiresAt
+            if (clientId.isNotBlank()) p[YT_CLIENT_ID] = clientId
+            if (clientSecret.isNotBlank()) p[YT_CLIENT_SECRET] = clientSecret
+            p[YT_PROFILE_NAME] = profileName
+            p[YT_PROFILE_HANDLE] = profileHandle
+            p[YT_PROFILE_AVATAR] = profileAvatar
+            p[YT_LOGIN_SKIPPED] = false
+        }
+    }
+
+    suspend fun clearOAuth() {
+        context.dataStore.edit { p ->
+            p.remove(YT_ACCESS_TOKEN)
+            p.remove(YT_REFRESH_TOKEN)
+            p.remove(YT_EXPIRES_AT)
+            p.remove(YT_CLIENT_ID)
+            p.remove(YT_CLIENT_SECRET)
+            p.remove(YT_PROFILE_NAME)
+            p.remove(YT_PROFILE_HANDLE)
+            p.remove(YT_PROFILE_AVATAR)
+        }
+    }
+
+    suspend fun setLoginSkipped(skipped: Boolean) {
+        context.dataStore.edit { p ->
+            p[YT_LOGIN_SKIPPED] = skipped
         }
     }
 }

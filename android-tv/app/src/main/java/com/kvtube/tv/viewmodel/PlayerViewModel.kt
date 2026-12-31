@@ -22,6 +22,7 @@ data class PlayerUiState(
     val recommendedLoading: Boolean = true,
     val isLoading: Boolean = true,
     val error: String? = null,
+    val loginRequired: Boolean = false,
 )
 
 class PlayerViewModel : ViewModel() {
@@ -165,11 +166,21 @@ class PlayerViewModel : ViewModel() {
                     isLoading = false,
                     error = msg ?: "Video unavailable (HTTP ${e.code()}: ${e.message()})",
                 )
-            } catch (e: Exception) {
+            } catch (e: com.kvtube.tv.data.api.TvLoginRequiredException) {
                 if (activeVideoId != id) return@launch
                 _state.value = _state.value.copy(
                     isLoading = false,
-                    error = e.message?.take(500) ?: "Failed to load",
+                    loginRequired = true,
+                    error = e.message ?: "Sign in with Google to bypass YouTube anti-bot verification.",
+                )
+            } catch (e: Exception) {
+                if (activeVideoId != id) return@launch
+                val msg = e.message?.take(500) ?: "Failed to load"
+                val needsLogin = msg.contains("not a bot", true) || msg.contains("Sign in", true) || msg.contains("LOGIN_REQUIRED", true)
+                _state.value = _state.value.copy(
+                    isLoading = false,
+                    loginRequired = needsLogin,
+                    error = msg,
                 )
             }
         }

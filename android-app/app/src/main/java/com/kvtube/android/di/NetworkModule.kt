@@ -88,8 +88,13 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideKVApi(client: HttpClient, json: Json): KVApi {
-        return KVApi(client, json)
+    fun provideKVApi(
+        client: HttpClient,
+        json: Json,
+        innertubeClient: com.kvtube.android.data.api.YouTubeInnertubeClient,
+        authManager: com.kvtube.android.data.auth.YouTubeAuthManager
+    ): KVApi {
+        return KVApi(client, json, innertubeClient, authManager)
     }
 
     @Provides

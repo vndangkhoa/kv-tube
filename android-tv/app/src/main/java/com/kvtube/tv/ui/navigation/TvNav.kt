@@ -2,6 +2,8 @@ package com.kvtube.tv.ui.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -14,8 +16,21 @@ import com.kvtube.tv.ui.screens.*
 @Composable
 fun TvNavHost(currentTheme: String = "youtube") {
     val nav = rememberNavController()
+    val authState by com.kvtube.tv.data.auth.TvYouTubeAuth.authState.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(authState.loaded, authState.signedIn, authState.skipped) {
+        if (authState.loaded && !authState.signedIn && !authState.skipped) {
+            nav.navigate("google_login") { launchSingleTop = true }
+        }
+    }
     CompositionLocalProvider(LocalTvNav provides nav) {
         NavHost(navController = nav, startDestination = "home") {
+            composable("google_login") {
+                GoogleLoginScreen(onDone = {
+                    if (!nav.popBackStack()) {
+                        nav.navigate("home") { popUpTo("google_login") { inclusive = true } }
+                    }
+                })
+            }
             composable("home") {
                 HomeScreen(
                     onVideoClick = { id -> nav.navigate("player/$id") },

@@ -41,11 +41,12 @@ class KTubeTvApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        // Set default immediately to prevent main-thread disk I/O blocking
-        ApiClient.setInstance(ApiClient.DEFAULT_INSTANCE)
+        // Standalone YouTube Innertube mode (v2.0.0-tv): bootstrap Google OAuth & NewPipeExtractor.
         scope.launch {
             try {
                 MpdGenerator.cleanupOldMpds(this@KTubeTvApp)
+                com.kvtube.tv.data.auth.TvYouTubeAuth.bootstrap(this@KTubeTvApp)
+                com.kvtube.tv.data.api.InnerTubeApi.ensureNewPipe()
                 com.kvtube.tv.data.local.TvPrefs(this@KTubeTvApp).bootstrap()
             } catch (_: Exception) {}
         }

@@ -55,24 +55,8 @@ class KVTubeApp : Application(), Configuration.Provider, SingletonImageLoader.Fa
         // some devices this app runs on.
         fileLogger.installCrashHandler()
 
-        // Blocking init to ensure server URL + token + gateway mode are set before any API call
-        runBlocking {
-            val url = settingsDataStore.serverUrl.first()
-            val token = settingsDataStore.invidiousToken.first()
-            val cachedGateway = settingsDataStore.serverIsGateway.first()
-            if (url.isNotBlank()) {
-                kvApi.setServerUrl(url, cachedGateway)
-            }
-            kvApi.setToken(token)
-            com.kvtube.android.data.local.ThumbnailRouter.setServer(url, kvApi.isGateway())
-            logToFile("Startup", "server=$url token=${token.isNotBlank()} cachedGateway=$cachedGateway")
-        }
-
-        kvApi.onGatewayResolved = { _, isGateway ->
-            applicationScope.launch {
-                settingsDataStore.setServerIsGateway(isGateway)
-            }
-        }
+        // Standalone Innertube mode (v2.0): no Invidious server URL bootstrap required.
+        logToFile("Startup", "KV-Tube Android v2.0 standalone Innertube mode initialized")
 
         // Create notification channel for downloads (needed for WorkManager setForeground)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

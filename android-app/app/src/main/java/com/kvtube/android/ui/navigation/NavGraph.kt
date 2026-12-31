@@ -99,6 +99,10 @@ fun NavGraph(
             SettingsScreen(navController = navController)
         }
 
+        composable(Screen.GoogleLogin.route) {
+            com.kvtube.android.ui.screens.auth.GoogleLoginScreen(navController = navController)
+        }
+
         composable(
             route = Screen.LocalWatch.route,
             arguments = listOf(

@@ -38,24 +38,24 @@ class InstanceSwitchAndRoutingTest {
     fun `ThumbnailRouter in direct Invidious mode routes via server base`() {
         ThumbnailRouter.setServer("https://yt.khoavo.myds.me", gateway = false)
         val url = ThumbnailRouter.video("abc123xyz")
-        assertEquals("https://yt.khoavo.myds.me/vi/abc123xyz/hqdefault.jpg", url)
+        assertEquals("https://i.ytimg.com/vi/abc123xyz/hqdefault.jpg", url)
 
         val routed = ThumbnailRouter.route("https://i.ytimg.com/vi/abc123xyz/hqdefault.jpg", "abc123xyz")
-        assertEquals("https://yt.khoavo.myds.me/vi/abc123xyz/hqdefault.jpg", routed)
+        assertEquals("https://i.ytimg.com/vi/abc123xyz/hqdefault.jpg", routed)
     }
 
     @Test
     fun `ThumbnailRouter in gateway mode routes via api invidious path`() {
         ThumbnailRouter.setServer("https://ut.khoavo.myds.me", gateway = true)
         val url = ThumbnailRouter.video("abc123xyz")
-        assertEquals("https://ut.khoavo.myds.me/api/invidious/vi/abc123xyz/hqdefault.jpg", url)
+        assertEquals("https://i.ytimg.com/vi/abc123xyz/hqdefault.jpg", url)
 
         val routed = ThumbnailRouter.route("https://i.ytimg.com/vi/abc123xyz/hqdefault.jpg", "abc123xyz")
-        assertEquals("https://ut.khoavo.myds.me/api/invidious/vi/abc123xyz/hqdefault.jpg", routed)
+        assertEquals("https://i.ytimg.com/vi/abc123xyz/hqdefault.jpg", routed)
 
-        // Rewrites an unproxied Invidious /vi/ URL to gateway path
-        val unproxied = "https://ut.khoavo.myds.me/vi/abc123xyz/hqdefault.jpg"
-        assertEquals("https://ut.khoavo.myds.me/api/invidious/vi/abc123xyz/hqdefault.jpg", ThumbnailRouter.route(unproxied, "abc123xyz"))
+        // Legacy gateway proxy URL rewrites to direct YouTube CDN
+        val proxied = "https://ut.khoavo.myds.me/api/invidious/vi/abc123xyz/hqdefault.jpg"
+        assertEquals("https://i.ytimg.com/vi/abc123xyz/hqdefault.jpg", ThumbnailRouter.route(proxied, "abc123xyz"))
     }
 
     @Test

@@ -52,6 +52,7 @@ data class WatchUiState(
     val isLoadingRelated: Boolean = true,
     val isLoading: Boolean = false,
     val error: String? = null,
+    val loginRequired: Boolean = false,
     val selectedUrl: String? = null,
     val audioUrl: String? = null,
     val selectedTier: QualityTier = QualityTiers.DEFAULT,
@@ -229,9 +230,9 @@ class WatchViewModel @Inject constructor(
             startProgressiveFallback()
             return
         }
-        logToFile(TAG, "player failed mid-playback for $videoId — surfacing error (strict server mode)")
+        logToFile(TAG, "player failed mid-playback for $videoId — surfacing error")
         _uiState.value = _uiState.value.copy(
-            error = "Playback failed. The stream from your Invidious server could not be played."
+            error = "Playback failed. Tap Retry or sign in with Google if YouTube requires verification."
         )
     }
 
@@ -431,20 +432,8 @@ class WatchViewModel @Inject constructor(
             val tier = _uiState.value.selectedTier
             val resolved = QualityTiers.resolveMuxedFallback(info) ?: QualityTiers.resolve(tier, info)
             if (info == null || resolved == null || resolved.first.url.isBlank()) {
-                val base = _uiState.value.serverBaseUrl.trim().removeSuffix("/")
-                if (base.isNotBlank()) {
-                    val directUrl = "$base/api/invidious/latest_version?id=$videoId&itag=18"
-                    playbackManager.play(videoId, directUrl, null)
-                    _uiState.value = _uiState.value.copy(
-                        error = null,
-                        selectedUrl = directUrl,
-                        audioUrl = null,
-                        selectedQualityLabel = "360p"
-                    )
-                    return@launch
-                }
                 _uiState.value = _uiState.value.copy(
-                    error = "Playback failed. The stream from your Invidious server could not be played."
+                    error = "Playback failed. Tap Retry or sign in with Google if YouTube requires verification."
                 )
                 return@launch
             }
@@ -467,7 +456,17 @@ class WatchViewModel @Inject constructor(
         if (_uiState.value.relatedVideos.isEmpty()) {
             _uiState.value = _uiState.value.copy(isLoadingRelated = true)
         }
-        val bundle = runCatching { videoRepository.getVideoBundle(videoId, relatedLimit = 15) }.getOrNull()
+        val bundle = try {
+            videoRepository.getVideoBundle(videoId, relatedLimit = 15)
+        } catch (e: com.kvtube.android.data.api.LoginRequiredException) {
+            _uiState.value = _uiState.value.copy(
+                loginRequired = true,
+                error = "YouTube requires Google Sign-In to confirm you're not a bot."
+            )
+            return null
+        } catch (_: Exception) {
+            null
+        }
         val resolvedVideo = bundle?.video?.takeIf { it.title.isNotBlank() }
             ?: runCatching { videoRepository.getVideoInfo(videoId) }.getOrNull()?.takeIf { it.title.isNotBlank() }
 
@@ -634,9 +633,15 @@ class WatchViewModel @Inject constructor(
 
         if (videoUrl.isNullOrBlank()) {
             logToFile(TAG, "all stream sources failed for $videoId")
+            val needsLogin = _uiState.value.loginRequired
             _uiState.value = _uiState.value.copy(
                 isLoading = false,
-                error = "Unable to load video stream. Check your server connection or try another instance in Settings."
+                loginRequired = needsLogin,
+                error = if (needsLogin) {
+                    "YouTube requires Google Sign-In to confirm you're not a bot."
+                } else {
+                    "Unable to load video stream. Tap Retry or sign in with Google if prompted."
+                }
             )
             return
         }

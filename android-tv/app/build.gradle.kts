@@ -13,8 +13,8 @@ android {
         applicationId = "com.kvtube.tv"
         minSdk = 21
         targetSdk = 35
-        versionCode = 16
-        versionName = "1.2.7-tv"
+        versionCode = 17
+        versionName = "2.0.0-tv"
     }
 
     signingConfigs {
@@ -104,6 +104,9 @@ dependencies {
 
     // Core
     implementation("androidx.core:core-ktx:1.15.0")
+
+    // NewPipeExtractor (direct YouTube signature/throttle deciphering)
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")

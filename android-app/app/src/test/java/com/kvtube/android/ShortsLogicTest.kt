@@ -111,28 +111,17 @@ class ShortsLogicTest {
     }
 
     @Test
-    fun `test Invidious playback info for Short`() = kotlinx.coroutines.runBlocking {
+    fun `standalone KVApi returns empty playback info when innertube client is not injected`() = kotlinx.coroutines.runBlocking {
         val json = kotlinx.serialization.json.Json {
             ignoreUnknownKeys = true
             isLenient = true
         }
         val client = io.ktor.client.HttpClient(io.ktor.client.engine.okhttp.OkHttp)
-        
         val api = com.kvtube.android.data.api.KVApi(client, json)
-        api.setServerUrl("https://ut.khoavo.myds.me")
 
-        // Now test getting playback info for a real Short
-        val start = System.currentTimeMillis()
         val playback = api.getPlaybackInfo("j8PDTJNaPc0")
-        val elapsed = System.currentTimeMillis() - start
-        println("Invidious getPlaybackInfo took ${elapsed}ms")
-        println("Playback title: ${playback.title}")
-        println("Video formats: ${playback.videoFormats.size}, Audio format: ${playback.audioFormat?.url != null}")
-        
-        val resolved = com.kvtube.android.data.model.QualityTiers.resolve(com.kvtube.android.data.model.QualityTier.MID, playback)
-        println("Resolved video: ${resolved?.first?.url?.take(80)}, audio: ${resolved?.second?.take(80)}")
-        assertNotNull("Resolved stream should not be null", resolved)
-        assertTrue("Video stream URL should not be blank", resolved!!.first.url.isNotBlank())
+        assertTrue("Expected empty formats without injected Innertube client", playback.videoFormats.isEmpty())
+        assertTrue("Standalone checkServerStatus should always be true", api.checkServerStatus())
         client.close()
     }
 }

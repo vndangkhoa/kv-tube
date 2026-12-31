@@ -251,6 +251,7 @@ fun WatchScreen(
             dismissedTabletop = dismissedTabletop,
             onBackClick = { navController.popBackStack() },
             onRetry = { viewModel.retry() },
+            onSignInClick = { navController.navigate(Screen.GoogleLogin.route) { launchSingleTop = true } },
             onToggleSubscription = { viewModel.toggleSubscription() },
             onTierSelected = { tier -> viewModel.selectQualityTier(tier) },
             onDownloadClick = { showDownloadSheet = true },
@@ -438,6 +439,7 @@ fun WatchScreenContent(
     dismissedTabletop: Boolean,
     onBackClick: () -> Unit,
     onRetry: () -> Unit,
+    onSignInClick: () -> Unit = {},
     onToggleSubscription: () -> Unit,
     onTierSelected: (QualityTier) -> Unit,
     onDownloadClick: () -> Unit,
@@ -475,12 +477,20 @@ fun WatchScreenContent(
         ) {
             AppleEmptyState(
                 icon = Icons.Outlined.CloudOff,
-                title = "Unable to play video",
-                subtitle = uiState.error ?: "Check your connection or instance configuration.",
-                primaryActionLabel = "Retry",
-                onPrimaryAction = onRetry,
-                secondaryActionLabel = "Go Back",
-                onSecondaryAction = onBackClick
+                title = if (uiState.loginRequired) "Sign in required" else "Unable to play video",
+                subtitle = uiState.error ?: "Check your connection or sign in with Google.",
+                primaryActionLabel = if (uiState.loginRequired) "Sign in with Google" else "Retry",
+                onPrimaryAction = {
+                    if (uiState.loginRequired) {
+                        onSignInClick()
+                    } else {
+                        onRetry()
+                    }
+                },
+                secondaryActionLabel = if (uiState.loginRequired) "Retry" else "Go Back",
+                onSecondaryAction = {
+                    if (uiState.loginRequired) onRetry() else onBackClick()
+                }
             )
         }
         return

@@ -180,8 +180,6 @@ object ApiClient {
         .connectionPool(ConnectionPool(4, 2, TimeUnit.MINUTES))
         .followRedirects(true)
         .followSslRedirects(true)
-        .addInterceptor(authInterceptor)
-        .addInterceptor(gatewayInterceptor)
         .build()
 
     @Volatile private var _api: InvidiousApi? = null

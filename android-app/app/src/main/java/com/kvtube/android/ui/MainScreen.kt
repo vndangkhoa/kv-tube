@@ -149,7 +149,8 @@ import javax.inject.Inject
 @HiltViewModel
 class PlaybackViewModel @Inject constructor(
     val playbackManager: PlaybackManager,
-    val fullscreenController: FullscreenController
+    val fullscreenController: FullscreenController,
+    val authManager: com.kvtube.android.data.auth.YouTubeAuthManager
 ) : ViewModel()
 
 internal fun shouldShowSearchOverlay(
@@ -192,6 +193,18 @@ fun MainScreen() {
     var highlightNewIds by remember { mutableStateOf(setOf<String>()) }
 
     val isPlayerFullscreen by playbackViewModel.fullscreenController.isFullscreen.collectAsState()
+    val authState by playbackViewModel.authManager.authState.collectAsState()
+
+    LaunchedEffect(authState.loaded, authState.signedIn, authState.skipped) {
+        if (authState.loaded && !authState.signedIn && !authState.skipped &&
+            currentRoute != Screen.GoogleLogin.route &&
+            currentRoute != Screen.Settings.route
+        ) {
+            navController.navigate(Screen.GoogleLogin.route) {
+                launchSingleTop = true
+            }
+        }
+    }
 
     val showMiniPlayer = remember(nowPlaying, currentRoute) {
         nowPlaying != null &&
@@ -365,7 +378,8 @@ fun AppChromeShell(
     val windowState = LocalWindowState.current
     val tokens = LocalAstryx.current
     val isWatchRoute = currentRoute?.startsWith("watch/") == true ||
-        currentRoute?.startsWith("localWatch") == true
+        currentRoute?.startsWith("localWatch") == true ||
+        currentRoute == Screen.GoogleLogin.route
     val hideScaffoldChrome = isPlayerFullscreen || isWatchRoute
     val isShortsRoute = currentRoute == Screen.Shorts.route
 

@@ -46,6 +46,8 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.VerifiedUser
+import com.kvtube.android.ui.navigation.Screen
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Visibility
@@ -134,7 +136,7 @@ private val regions = listOf(
 )
 
 enum class SettingsPane(val label: String, val subtitle: String, val icon: ImageVector) {
-    ServerSync("Server & Sync", "Instance, token & pairing", Icons.Default.Cloud),
+    ServerSync("Google Account", "YouTube sign-in for anti-bot checks", Icons.Default.VerifiedUser),
     Appearance("Appearance", "Theme & color mode", Icons.Default.Palette),
     Preferences("Preferences & Storage", "Region & cache", Icons.Default.Tune),
     About("About & Updates", "Version & updates", Icons.Default.SystemUpdate),
@@ -166,14 +168,10 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val authState by viewModel.authState.collectAsState()
     val scope = rememberCoroutineScope()
     val windowState = LocalWindowState.current
 
-    var showServerSheet by remember { mutableStateOf(false) }
-    var showDeviceSyncSheet by remember { mutableStateOf(false) }
-    var showReceivePairing by remember { mutableStateOf(false) }
-    var showSendPairing by remember { mutableStateOf(false) }
-    var showHelpDialog by remember { mutableStateOf(false) }
     var showRegionSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.saveMessage) {
@@ -186,38 +184,17 @@ fun SettingsScreen(
     SettingsScreenContent(
         uiState = uiState,
         windowState = windowState,
-        onOpenServerSheet = { showServerSheet = true },
-        onOpenDeviceSyncSheet = { showDeviceSyncSheet = true },
+        authState = authState,
+        onOpenGoogleLogin = { navController.navigate(Screen.GoogleLogin.route) { launchSingleTop = true } },
+        onSignOutGoogle = { viewModel.signOutGoogle() },
+        onOpenServerSheet = { navController.navigate(Screen.GoogleLogin.route) { launchSingleTop = true } },
+        onOpenDeviceSyncSheet = { navController.navigate(Screen.GoogleLogin.route) { launchSingleTop = true } },
         onOpenRegionSheet = { showRegionSheet = true },
         onThemeSelected = { mode -> scope.launch { viewModel.setThemeMode(mode) } },
         onClearCache = { viewModel.clearCache() },
         onCheckForUpdate = { viewModel.checkForUpdate() },
         onDownloadUpdate = { viewModel.downloadUpdate() }
     )
-
-    if (showServerSheet) {
-        ServerConfigBottomSheet(
-            uiState = uiState,
-            onSaveAndConnect = { sUrl, sToken ->
-                viewModel.saveAndConnect(sUrl, sToken) { success ->
-                    if (success) showServerSheet = false
-                }
-            },
-            onSaveAnyway = { sUrl, sToken ->
-                viewModel.saveAnyway(sUrl, sToken) { showServerSheet = false }
-            },
-            onHelpClick = { showHelpDialog = true },
-            onDismiss = { showServerSheet = false }
-        )
-    }
-
-    if (showDeviceSyncSheet) {
-        DeviceSyncBottomSheet(
-            onPairThisDevice = { showReceivePairing = true },
-            onSendToDevice = { showSendPairing = true },
-            onDismiss = { showDeviceSyncSheet = false }
-        )
-    }
 
     if (showRegionSheet) {
         RegionPickerBottomSheet(
@@ -229,23 +206,6 @@ fun SettingsScreen(
             onDismiss = { showRegionSheet = false }
         )
     }
-
-    if (showHelpDialog) {
-        ConnectionHelpDialog(onDismiss = { showHelpDialog = false })
-    }
-
-    if (showReceivePairing) {
-        ReceivePairingDialog(
-            viewModel = viewModel,
-            onDismiss = { showReceivePairing = false }
-        )
-    }
-    if (showSendPairing) {
-        SendPairingDialog(
-            viewModel = viewModel,
-            onDismiss = { showSendPairing = false }
-        )
-    }
 }
 
 @Composable
@@ -253,6 +213,9 @@ fun SettingsScreenContent(
     uiState: SettingsUiState,
     windowState: WindowState,
     initialPane: SettingsPane = SettingsPane.ServerSync,
+    authState: com.kvtube.android.data.auth.YouTubeAuthState = com.kvtube.android.data.auth.YouTubeAuthState(),
+    onOpenGoogleLogin: () -> Unit = {},
+    onSignOutGoogle: () -> Unit = {},
     onOpenServerSheet: () -> Unit,
     onOpenDeviceSyncSheet: () -> Unit,
     onOpenRegionSheet: () -> Unit,
@@ -357,16 +320,11 @@ fun SettingsScreenContent(
 
                     when (selectedPane) {
                         SettingsPane.ServerSync -> {
-                            ServerHeroCard(
-                                serverUrl = uiState.serverUrl,
-                                invidiousToken = uiState.invidiousToken,
-                                isTesting = uiState.isTestingConnection,
-                                testSuccess = uiState.testSuccess,
-                                latencyMs = uiState.testLatencyMs,
-                                testStatus = uiState.testStatus,
-                                onClick = onOpenServerSheet
+                            GoogleAccountCard(
+                                authState = authState,
+                                onSignIn = onOpenGoogleLogin,
+                                onSignOut = onSignOutGoogle
                             )
-                            DeviceSyncCard(onClick = onOpenDeviceSyncSheet)
                         }
 
                         SettingsPane.Appearance -> {
@@ -411,7 +369,7 @@ fun SettingsScreenContent(
                     )
             ) {
                 Text(
-                    text = "Preferences, account sync & backend configuration",
+                    text = "Google account, appearance, region & updates",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.textSecondary,
                     modifier = Modifier.padding(bottom = 14.dp, start = 4.dp)
@@ -419,19 +377,11 @@ fun SettingsScreenContent(
 
                 SaveMessageBanner(uiState.saveMessage)
 
-                ServerHeroCard(
-                    serverUrl = uiState.serverUrl,
-                    invidiousToken = uiState.invidiousToken,
-                    isTesting = uiState.isTestingConnection,
-                    testSuccess = uiState.testSuccess,
-                    latencyMs = uiState.testLatencyMs,
-                    testStatus = uiState.testStatus,
-                    onClick = onOpenServerSheet
+                GoogleAccountCard(
+                    authState = authState,
+                    onSignIn = onOpenGoogleLogin,
+                    onSignOut = onSignOutGoogle
                 )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                DeviceSyncCard(onClick = onOpenDeviceSyncSheet)
 
                 Spacer(modifier = Modifier.height(22.dp))
 
@@ -459,6 +409,65 @@ fun SettingsScreenContent(
                     onCheckForUpdate = onCheckForUpdate,
                     onDownloadUpdate = onDownloadUpdate
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GoogleAccountCard(
+    authState: com.kvtube.android.data.auth.YouTubeAuthState,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    val tokens = LocalAstryx.current
+    AppleGroupedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(
+                    imageVector = if (authState.signedIn) Icons.Default.CheckCircle else Icons.Default.VerifiedUser,
+                    contentDescription = null,
+                    tint = if (authState.signedIn) tokens.success else tokens.accentCrimsonTint,
+                    modifier = Modifier.size(32.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (authState.signedIn) {
+                            authState.profile?.name?.ifBlank { "YouTube Account" } ?: "YouTube Account"
+                        } else {
+                            "Not signed in"
+                        },
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = tokens.textPrimary
+                    )
+                    Text(
+                        text = if (authState.signedIn) {
+                            "Standalone YouTube Innertube • Anti-bot check active"
+                        } else {
+                            "Sign in via Google Device Login to bypass YouTube anti-bot checks"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = onSignIn,
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.accentCrimsonFill),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (authState.signedIn) "Re-authenticate" else "Sign in with Google")
+                }
+                if (authState.signedIn) {
+                    OutlinedButton(onClick = onSignOut) {
+                        Text("Sign out")
+                    }
+                }
             }
         }
     }

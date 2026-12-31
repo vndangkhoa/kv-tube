@@ -67,7 +67,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private enum class SettingsSection(val title: String, val subtitle: String, val icon: ImageVector) {
-    Connection("Connection", "Server, sign-in, pairing", Icons.Filled.Link),
+    Connection("Google Account", "YouTube sign-in (anti-bot check)", Icons.Filled.Link),
     Playback("Playback", "Video quality, audio & defaults", Icons.Filled.Tune),
     Updates("Updates", "App version & self-update", Icons.Filled.SystemUpdate),
 }
@@ -251,41 +251,40 @@ fun SettingsScreen() {
             ) {
                 when (section) {
                     SettingsSection.Connection -> {
-                        PanelTitle("Invidious backend")
+                        val tvNav = com.kvtube.tv.ui.navigation.LocalTvNav.current
+                        val authState by com.kvtube.tv.data.auth.TvYouTubeAuth.authState.collectAsState()
+                        PanelTitle("Google Account (Anti-Bot Check)")
                         Text(
-                            text = "Same server as the KV-Tube web frontend (Settings -> Invidious Setup).",
+                            text = "Standalone YouTube Innertube mode — no Invidious server required. Sign in via Google Device Login to bypass anti-bot verification.",
                             color = YTTextSecondary,
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Spacer(Modifier.height(4.dp))
-                        if (!loaded) {
-                            Text("Loading…", color = YTTextPrimary)
-                        } else {
+                        SettingsRow(
+                            title = if (authState.signedIn) {
+                                authState.profile?.name?.ifBlank { "YouTube Account" } ?: "YouTube Account"
+                            } else {
+                                "Not signed in"
+                            },
+                            subtitle = if (authState.signedIn) "Signed in • Anti-bot check active" else "Sign in with Google on phone or PC",
+                            value = if (authState.signedIn) "Active ✓" else "Sign in →",
+                            highlightValue = authState.signedIn,
+                            leftFocusRequester = activeMenuFocus,
+                            onClick = { tvNav.navigate("google_login") { launchSingleTop = true } },
+                        )
+                        if (authState.signedIn) {
                             SettingsRow(
-                                title = "Instance URL",
-                                value = instanceUrl.ifBlank { "Default" },
-                                leftFocusRequester = activeMenuFocus,
-                                onClick = { showEditInstance = true },
-                            )
-                            SettingsRow(
-                                title = "Sign-in token",
-                                value = when {
-                                    token.isBlank() -> "Not signed in"
-                                    token.startsWith("{") -> "Bearer …${token.takeLast(4)}"
-                                    else -> "Session …${token.takeLast(4)}"
-                                },
-                                leftFocusRequester = activeMenuFocus,
-                                onClick = { showEditToken = true },
-                            )
-                            SettingsRow(
-                                title = "Pair device (recommended)",
-                                subtitle = "No typing — send your token from your phone or PC",
+                                title = "Sign out of Google",
+                                subtitle = "Remove saved OAuth session from this TV",
                                 value = "",
-                                highlightValue = true,
                                 leftFocusRequester = activeMenuFocus,
-                                onClick = { showPairing = true },
+                                onClick = {
+                                    scope.launch {
+                                        com.kvtube.tv.data.auth.TvYouTubeAuth.signOut()
+                                        snackbar.showSnackbar("Signed out of Google")
+                                    }
+                                },
                             )
-                            TestConnectionRow(leftFocusRequester = activeMenuFocus)
                         }
                     }
 

@@ -33,3 +33,10 @@
 
 # Media3 / ExoPlayer
 -keep class androidx.media3.** { *; }
+
+# NewPipeExtractor & Rhino JS engine
+-keep class org.schabi.newpipe.** { *; }
+-keep class org.mozilla.javascript.** { *; }
+-dontwarn java.beans.**
+-dontwarn javax.script.**
+-dontwarn org.mozilla.javascript.**
