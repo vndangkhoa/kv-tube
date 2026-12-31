@@ -802,8 +802,91 @@ function readText(obj: any): string {
   if (!obj) return '';
   if (typeof obj === 'string') return obj;
   if (typeof obj.simpleText === 'string') return obj.simpleText;
+  if (typeof obj.content === 'string') return obj.content;
   if (Array.isArray(obj.runs)) return obj.runs.map((r: any) => r?.text || '').join('');
   return '';
+}
+
+function cleanChannelPart(raw: string): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const first = s.split(/\s*[•·]\s*/)[0].trim();
+  if (!first) return '';
+  if (/^\d[\d.,\s]*(k|m|b|n|tr|t|views?|lượt xem)/i.test(first)) return '';
+  if (/^\d+\s+(second|minute|hour|day|week|month|year|giây|phút|giờ|ngày|tuần|tháng|năm)/i.test(first)) return '';
+  return first;
+}
+
+function extractNextMetadata(root: any): {
+  title: string;
+  author: string;
+  authorId: string;
+  avatarThumbs: Array<{ url: string; width: number; height: number }>;
+  subCountText: string;
+  description: string;
+  viewCount: number;
+  publishedText: string;
+} {
+  let title = '';
+  let author = '';
+  let authorId = '';
+  let avatarThumbs: Array<{ url: string; width: number; height: number }> = [];
+  let subCountText = '';
+  let description = '';
+  let viewText = '';
+  let publishedText = '';
+
+  const stack = [root];
+  let steps = 0;
+  while (stack.length > 0 && steps < 8000) {
+    steps++;
+    const node = stack.pop();
+    if (!node || typeof node !== 'object') continue;
+    if (Array.isArray(node)) {
+      for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+      continue;
+    }
+    const p = node.videoPrimaryInfoRenderer;
+    if (p && typeof p === 'object') {
+      if (!title) title = readText(p.title);
+      if (!viewText) {
+        const vc = p.viewCount?.videoViewCountRenderer;
+        viewText = readText(vc?.viewCount) || readText(vc?.shortViewCount);
+      }
+      if (!publishedText) publishedText = readText(p.dateText);
+    }
+    const s = node.videoSecondaryInfoRenderer;
+    if (s && typeof s === 'object') {
+      const owner = s.owner?.videoOwnerRenderer;
+      if (owner && typeof owner === 'object') {
+        if (!author) author = readText(owner.title);
+        if (!authorId) authorId = owner.navigationEndpoint?.browseEndpoint?.browseId || '';
+        if (avatarThumbs.length === 0) avatarThumbs = mapThumbs(owner.thumbnail?.thumbnails);
+        if (!subCountText) subCountText = readText(owner.subscriberCountText);
+      }
+      if (!description) description = readText(s.attributedDescription);
+    }
+    const m = node.videoMetadataRenderer;
+    if (m && typeof m === 'object') {
+      if (!title) title = readText(m.title);
+      if (!viewText) viewText = readText(m.viewCountText);
+      if (!publishedText) publishedText = readText(m.dateText);
+    }
+    for (const k of Object.keys(node)) {
+      const v = node[k];
+      if (v && typeof v === 'object') stack.push(v);
+    }
+  }
+  return {
+    title,
+    author,
+    authorId,
+    avatarThumbs,
+    subCountText,
+    description,
+    viewCount: parseCountText(viewText),
+    publishedText,
+  };
 }
 
 function normalizeThumbUrl(url?: string): string {
@@ -993,13 +1076,38 @@ function extractVideosFromTree(root: any, maxVideos = 40): any[] {
           k === 'richItemRenderer'
             ? node[k].content?.videoRenderer || node[k].content?.reelItemRenderer || node[k].content?.lockupViewModel
             : k === 'tileRenderer'
-              ? {
-                  videoId: node[k].contentId || node[k].onSelectCommand?.watchEndpoint?.videoId,
-                  title: node[k].metadata?.tileMetadataRenderer?.title,
-                  longBylineText: node[k].metadata?.tileMetadataRenderer?.lines?.[0]?.lineRenderer?.items?.[0]?.lineItemRenderer?.text,
-                  thumbnail: node[k].header?.tileHeaderRenderer?.thumbnail,
-                  lengthText: node[k].header?.tileHeaderRenderer?.thumbnailOverlays?.[0]?.thumbnailOverlayTimeStatusRenderer?.text,
-                }
+              ? (() => {
+                  const tm = node[k].metadata?.tileMetadataRenderer;
+                  const lines = Array.isArray(tm?.lines) ? tm.lines : [];
+                  const lineTexts: string[] = lines.map((ln: any) =>
+                    (ln?.lineRenderer?.items || [])
+                      .map((it: any) => readText(it?.lineItemRenderer?.text))
+                      .filter(Boolean)
+                      .join(' • ')
+                  ).filter(Boolean);
+                  const line0 = lineTexts[0] || '';
+                  const parts0 = line0.split(/\s*[•·]\s*/).map((p: string) => p.trim()).filter(Boolean);
+                  const cleanAuthor = cleanChannelPart(parts0[0] || '');
+                  const rest0 = cleanAuthor ? parts0.slice(1) : parts0;
+                  const metaParts = [...rest0, ...lineTexts.slice(1)];
+                  const viewsCandidate = metaParts.find((p: string) => /(views?|lượt xem|\d+[kmbntr])/i.test(p)) || '';
+                  const pubCandidate = metaParts.find((p: string) => /(ago|trước|second|minute|hour|day|week|month|year|giây|phút|giờ|ngày|tuần|tháng|năm)/i.test(p)) || '';
+                  const browseId =
+                    lines[0]?.lineRenderer?.items?.[0]?.lineItemRenderer?.text?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId ||
+                    node[k].onSelectCommand?.watchEndpoint?.channelId ||
+                    '';
+                  return {
+                    videoId: node[k].contentId || node[k].onSelectCommand?.watchEndpoint?.videoId,
+                    title: tm?.title,
+                    ownerText: cleanAuthor
+                      ? { runs: [{ text: cleanAuthor, navigationEndpoint: browseId ? { browseEndpoint: { browseId } } : undefined }] }
+                      : undefined,
+                    viewCountText: viewsCandidate ? { simpleText: viewsCandidate } : undefined,
+                    publishedTimeText: pubCandidate ? { simpleText: pubCandidate } : undefined,
+                    thumbnail: node[k].header?.tileHeaderRenderer?.thumbnail,
+                    lengthText: node[k].header?.tileHeaderRenderer?.thumbnailOverlays?.[0]?.thumbnailOverlayTimeStatusRenderer?.text,
+                  };
+                })()
               : node[k];
         const v = videoFromRenderer(inner);
         if (v && !seen.has(v.videoId)) {
@@ -1178,7 +1286,7 @@ export async function getVideoInvidious(
     const [ytRes, vdRes, nextRes] = await Promise.allSettled([
       getSharedInnertube(),
       getTvVisitorData(),
-      postInnertube('next', { videoId: id }, accessToken, accessToken ? 'TVHTML5' : 'WEB', 8000, region, hl),
+      postInnertube('next', { videoId: id }, null, 'WEB', 8000, region, hl),
     ]);
 
     const yt = ytRes.status === 'fulfilled' ? ytRes.value : null;
@@ -1399,10 +1507,11 @@ export async function getVideoInvidious(
       };
     });
 
-    const recommendedVideos =
-      nextRes.status === 'fulfilled' && nextRes.value?.ok && nextRes.value?.json
-        ? extractVideosFromTree(nextRes.value.json, 25).filter((v) => v.videoId !== id)
-        : [];
+    const nextJson = nextRes.status === 'fulfilled' && nextRes.value?.ok ? nextRes.value.json : null;
+    const nextMeta = nextJson ? extractNextMetadata(nextJson) : null;
+    const recommendedVideos = nextJson
+      ? extractVideosFromTree(nextJson, 25).filter((v) => v.videoId !== id)
+      : [];
 
     let published = 0;
     if (mf.publishDate) {
@@ -1410,12 +1519,17 @@ export async function getVideoInvidious(
       if (!Number.isNaN(ts) && ts > 0) published = ts;
     }
 
-    const description = vd.shortDescription || '';
+    const description = vd.shortDescription || nextMeta?.description || '';
     const videoThumbs = mapThumbs(vd.thumbnail?.thumbnails);
+    const resolvedTitle = vd.title || nextMeta?.title || '';
+    const resolvedAuthor = vd.author || nextMeta?.author || '';
+    const resolvedAuthorId = vd.channelId || nextMeta?.authorId || '';
+    const resolvedViewCount = Number(vd.viewCount || 0) || nextMeta?.viewCount || 0;
+    const resolvedPublishedText = mf.publishDate || nextMeta?.publishedText || '';
 
     const data = {
       type: 'video',
-      title: vd.title || '',
+      title: resolvedTitle,
       videoId: id,
       videoThumbnails:
         videoThumbs.length > 0
@@ -1431,9 +1545,9 @@ export async function getVideoInvidious(
         .replace(/>/g, '&gt;')
         .replace(/\n/g, '<br/>'),
       published,
-      publishedText: mf.publishDate || '',
+      publishedText: resolvedPublishedText,
       keywords: Array.isArray(vd.keywords) ? vd.keywords : [],
-      viewCount: Number(vd.viewCount || 0) || 0,
+      viewCount: resolvedViewCount,
       likeCount: 0,
       dislikeCount: 0,
       paid: false,
@@ -1442,11 +1556,11 @@ export async function getVideoInvidious(
       allowedRegions: [],
       genre: mf.category || '',
       genreUrl: '',
-      author: vd.author || '',
-      authorId: vd.channelId || '',
-      authorUrl: vd.channelId ? `/channel/${vd.channelId}` : '',
-      authorThumbnails: [],
-      subCountText: '',
+      author: resolvedAuthor,
+      authorId: resolvedAuthorId,
+      authorUrl: resolvedAuthorId ? `/channel/${resolvedAuthorId}` : '',
+      authorThumbnails: nextMeta?.avatarThumbs || [],
+      subCountText: nextMeta?.subCountText || '',
       lengthSeconds: Number(vd.lengthSeconds || 0) || 0,
       allowRatings: true,
       rating: 5,
@@ -1659,7 +1773,132 @@ export async function getChannelTabInvidious(channelId: string, tab = 'videos'):
   };
 }
 
+function findCommentsContinuationToken(root: any): string {
+  const stack = [root];
+  let steps = 0;
+  while (stack.length > 0 && steps < 8000) {
+    steps++;
+    const node = stack.pop();
+    if (!node || typeof node !== 'object') continue;
+    if (Array.isArray(node)) {
+      for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+      continue;
+    }
+    const sec = node.itemSectionRenderer;
+    if (sec?.sectionIdentifier === 'comment-item-section' && Array.isArray(sec.contents)) {
+      for (const item of sec.contents) {
+        const tok = item?.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token;
+        if (tok) return String(tok);
+      }
+    }
+    const ep = node.engagementPanelSectionListRenderer;
+    if (ep?.panelIdentifier === 'engagement-panel-comments-section') {
+      const epStack = [ep];
+      let epSteps = 0;
+      while (epStack.length > 0 && epSteps < 1500) {
+        epSteps++;
+        const n = epStack.pop();
+        if (!n || typeof n !== 'object') continue;
+        if (Array.isArray(n)) {
+          for (let i = n.length - 1; i >= 0; i--) epStack.push(n[i]);
+          continue;
+        }
+        const tok = n.continuationCommand?.token;
+        if (tok) return String(tok);
+        for (const k of Object.keys(n)) {
+          if (n[k] && typeof n[k] === 'object') epStack.push(n[k]);
+        }
+      }
+    }
+    for (const k of Object.keys(node)) {
+      if (node[k] && typeof node[k] === 'object') stack.push(node[k]);
+    }
+  }
+  return '';
+}
+
 export async function getCommentsInvidious(videoId: string): Promise<any> {
+  try {
+    const nextResp = await postInnertube('next', { videoId }, null, 'WEB', 10000);
+    if (nextResp.ok && nextResp.json) {
+      const tok = findCommentsContinuationToken(nextResp.json);
+      if (tok) {
+        const cResp = await postInnertube('next', { continuation: tok }, null, 'WEB', 10000);
+        if (cResp.ok && cResp.json) {
+          const list: any[] = [];
+          const seen = new Set<string>();
+          const stack = [cResp.json];
+          let steps = 0;
+          while (stack.length > 0 && steps < 12000) {
+            steps++;
+            const node = stack.pop();
+            if (!node || typeof node !== 'object') continue;
+            if (Array.isArray(node)) {
+              for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+              continue;
+            }
+            const cep = node.commentEntityPayload;
+            if (cep && typeof cep === 'object') {
+              const cid = String(cep.properties?.commentId || '');
+              const text = String(cep.properties?.content?.content || '');
+              if (text && (!cid || !seen.has(cid))) {
+                if (cid) seen.add(cid);
+                const authorName = String(cep.author?.displayName || 'User');
+                const authorId = String(cep.author?.channelId || '');
+                const avatar = normalizeThumbUrl(String(cep.author?.avatarThumbnailUrl || ''));
+                const likeText = String(cep.toolbar?.likeCountNotliked || cep.toolbar?.likeCountLiked || '');
+                list.push({
+                  author: authorName,
+                  authorThumbnails: avatar ? [{ url: avatar, width: 88, height: 88 }] : [],
+                  authorId,
+                  authorUrl: authorId ? `/channel/${authorId}` : '',
+                  isEdited: false,
+                  isPinned: false,
+                  content: text,
+                  contentHtml: text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br/>'),
+                  published: 0,
+                  publishedText: String(cep.properties?.publishedTime || ''),
+                  likeCount: parseCountText(likeText),
+                  commentId: cid,
+                  authorIsChannelOwner: Boolean(cep.author?.isCreator),
+                });
+              }
+            }
+            const cr = node.commentRenderer;
+            if (cr && typeof cr === 'object') {
+              const cid = String(cr.commentId || '');
+              const text = readText(cr.contentText);
+              if (text && (!cid || !seen.has(cid))) {
+                if (cid) seen.add(cid);
+                const authorId = String(cr.authorEndpoint?.browseEndpoint?.browseId || '');
+                list.push({
+                  author: readText(cr.authorText) || 'User',
+                  authorThumbnails: mapThumbs(cr.authorThumbnail?.thumbnails),
+                  authorId,
+                  authorUrl: authorId ? `/channel/${authorId}` : '',
+                  isEdited: false,
+                  isPinned: Boolean(cr.pinnedCommentBadge),
+                  content: text,
+                  contentHtml: text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br/>'),
+                  published: 0,
+                  publishedText: readText(cr.publishedTimeText),
+                  likeCount: parseCountText(readText(cr.voteCount)),
+                  commentId: cid,
+                  authorIsChannelOwner: Boolean(cr.authorIsChannelOwner),
+                });
+              }
+            }
+            for (const k of Object.keys(node)) {
+              if (node[k] && typeof node[k] === 'object') stack.push(node[k]);
+            }
+          }
+          if (list.length > 0) {
+            return { commentCount: list.length, comments: list.slice(0, 60), continuation: '' };
+          }
+        }
+      }
+    }
+  } catch {}
   try {
     const yt = await getSharedInnertube();
     const comments = await yt.getComments(videoId);

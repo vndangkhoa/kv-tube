@@ -13,8 +13,8 @@ android {
         applicationId = "com.kvtube.tv"
         minSdk = 21
         targetSdk = 35
-        versionCode = 18
-        versionName = "2.0.1-tv"
+        versionCode = 19
+        versionName = "2.0.2-tv"
     }
 
     signingConfigs {

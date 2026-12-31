@@ -387,8 +387,8 @@ class YouTubeInnertubeClient @Inject constructor(
                     postInnertube(
                         "next",
                         mapOf("videoId" to JsonPrimitive(id)),
-                        if (token != null) ClientKind.TVHTML5 else ClientKind.WEB,
-                        token,
+                        ClientKind.WEB,
+                        null,
                         vd,
                         region
                     )
@@ -904,10 +904,41 @@ class YouTubeInnertubeClient @Inject constructor(
         }
         val res = postInnertube("next", payload, ClientKind.WEB, null, getVisitorData())
         val comments = mutableListOf<Comment>()
+        val seenIds = HashSet<String>()
         var nextCont: String? = null
         fun walk(el: JsonElement?) {
             when (el) {
                 is JsonObject -> {
+                    val cep = el["commentEntityPayload"]?.jsonObject
+                    if (cep != null) {
+                        val props = cep["properties"]?.jsonObject
+                        val auth = cep["author"]?.jsonObject
+                        val tb = cep["toolbar"]?.jsonObject
+                        val id = props?.get("commentId")?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val text = props?.get("content")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty()
+                        if (text.isNotBlank() && (id.isBlank() || seenIds.add(id))) {
+                            val author = auth?.get("displayName")?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "User" }
+                            val authorId = auth?.get("channelId")?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val avatar = auth?.get("avatarThumbnailUrl")?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val time = props?.get("publishedTime")?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val likes = parseCount(
+                                tb?.get("likeCountNotliked")?.jsonPrimitive?.contentOrNull
+                                    ?: tb?.get("likeCountLiked")?.jsonPrimitive?.contentOrNull.orEmpty()
+                            )
+                            comments.add(
+                                Comment(
+                                    id = id,
+                                    text = text,
+                                    author = author,
+                                    authorId = authorId,
+                                    authorThumbnail = normalizeThumb(avatar),
+                                    likes = likes,
+                                    timestamp = time,
+                                    published = time
+                                )
+                            )
+                        }
+                    }
                     val cr = el["commentRenderer"]?.jsonObject
                     if (cr != null) {
                         val id = cr["commentId"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -915,13 +946,18 @@ class YouTubeInnertubeClient @Inject constructor(
                         val text = readText(cr["contentText"])
                         val avatar = cr["authorThumbnail"]?.jsonObject?.get("thumbnails")?.jsonArray?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull.orEmpty()
                         val time = readText(cr["publishedTimeText"])
-                        if (text.isNotBlank()) {
+                        val authorId = cr["authorEndpoint"]?.jsonObject?.get("browseEndpoint")?.jsonObject?.get("browseId")?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val likes = parseCount(readText(cr["voteCount"]))
+                        if (text.isNotBlank() && (id.isBlank() || seenIds.add(id))) {
                             comments.add(
                                 Comment(
                                     id = id,
                                     text = text,
-                                    author = author,
+                                    author = author.ifBlank { "User" },
+                                    authorId = authorId,
                                     authorThumbnail = normalizeThumb(avatar),
+                                    likes = likes,
+                                    timestamp = time,
                                     published = time
                                 )
                             )
@@ -936,7 +972,27 @@ class YouTubeInnertubeClient @Inject constructor(
             }
         }
         walk(res)
-        CommentsPage(comments = comments, continuation = nextCont, commentCount = null)
+        CommentsPage(comments = comments, continuation = nextCont, commentCount = comments.size)
+    }
+
+    private fun parseCount(raw: String): Int {
+        val s = raw.replace("\u00a0", " ").trim()
+        if (s.isBlank()) return 0
+        val m = Regex("""([\d.,]+)\s*([KkMmBbNn])""").find(s)
+        if (m != null) {
+            var num = m.groupValues[1]
+            if (num.contains(",") && !num.contains(".")) num = num.replace(",", ".")
+            else num = num.replace(",", "")
+            val base = num.toDoubleOrNull() ?: return 0
+            val mult = when (m.groupValues[2].lowercase()) {
+                "k", "n" -> 1_000.0
+                "m" -> 1_000_000.0
+                "b" -> 1_000_000_000.0
+                else -> 1.0
+            }
+            return (base * mult).toInt()
+        }
+        return s.filter { it.isDigit() }.toIntOrNull() ?: 0
     }
 
     private fun findCommentsContinuation(root: JsonObject?): String? {
@@ -954,6 +1010,25 @@ class YouTubeInnertubeClient @Inject constructor(
                                 ?.get("token")?.jsonPrimitive?.contentOrNull
                             if (!tok.isNullOrBlank()) found = tok
                         }
+                    }
+                    val ep = el["engagementPanelSectionListRenderer"]?.jsonObject
+                    if (found == null && ep?.get("panelIdentifier")?.jsonPrimitive?.contentOrNull == "engagement-panel-comments-section") {
+                        fun walkEp(n: JsonElement?) {
+                            if (found != null) return
+                            when (n) {
+                                is JsonObject -> {
+                                    val tok = n["continuationCommand"]?.jsonObject?.get("token")?.jsonPrimitive?.contentOrNull
+                                    if (!tok.isNullOrBlank()) {
+                                        found = tok
+                                        return
+                                    }
+                                    n.values.forEach { walkEp(it) }
+                                }
+                                is JsonArray -> n.forEach { walkEp(it) }
+                                else -> Unit
+                            }
+                        }
+                        walkEp(ep)
                     }
                     el.values.forEach { walk(it) }
                 }
@@ -1073,24 +1148,91 @@ class YouTubeInnertubeClient @Inject constructor(
                 channelTitle = author
             )
         }
+        fun cleanChannel(raw: String): String {
+            val first = raw.trim().split(Regex("\\s*[•·]\\s*")).firstOrNull()?.trim().orEmpty()
+            if (first.isBlank()) return ""
+            if (Regex("""^\d[\d.,\s]*(k|m|b|n|tr|t|views?|lượt xem)""", RegexOption.IGNORE_CASE).containsMatchIn(first)) return ""
+            return first
+        }
         fun walk(el: JsonElement?) {
             when (el) {
                 is JsonObject -> {
-                    for (key in listOf("videoRenderer", "compactVideoRenderer", "gridVideoRenderer", "tileRenderer")) {
+                    for (key in listOf("videoRenderer", "compactVideoRenderer", "gridVideoRenderer", "lockupViewModel", "tileRenderer")) {
                         val obj = el[key] as? JsonObject ?: continue
-                        if (key == "tileRenderer") {
-                            val meta = obj["metadata"]?.jsonObject?.get("tileMetadataRenderer")?.jsonObject
-                            val vid = obj["contentId"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                            val title = readText(meta?.get("title"))
-                            if (vid.length == 11 && title.isNotBlank() && !out.containsKey(vid)) {
-                                out[vid] = VideoData(
-                                    id = vid,
-                                    title = title,
-                                    thumbnail = "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
-                                )
+                        when (key) {
+                            "lockupViewModel" -> {
+                                val vid = obj["contentId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                val lm = obj["metadata"]?.jsonObject?.get("lockupMetadataViewModel")?.jsonObject
+                                val title = readText(lm?.get("title"))
+                                if (vid.length == 11 && title.isNotBlank() && !out.containsKey(vid)) {
+                                    val rows = lm?.get("metadata")?.jsonObject?.get("contentMetadataViewModel")?.jsonObject?.get("metadataRows")?.jsonArray
+                                    val author = cleanChannel(readText(rows?.getOrNull(0)?.jsonObject?.get("metadataParts")?.jsonArray?.getOrNull(0)?.jsonObject?.get("text")))
+                                    val row1Parts = rows?.getOrNull(1)?.jsonObject?.get("metadataParts")?.jsonArray
+                                    val viewsText = readText(row1Parts?.getOrNull(0)?.jsonObject?.get("text"))
+                                    val pubText = readText(row1Parts?.getOrNull(1)?.jsonObject?.get("text"))
+                                    val dav = lm?.get("image")?.jsonObject?.get("decoratedAvatarViewModel")?.jsonObject
+                                    val cid = dav?.get("rendererContext")?.jsonObject?.get("commandContext")?.jsonObject
+                                        ?.get("onTap")?.jsonObject?.get("innertubeCommand")?.jsonObject
+                                        ?.get("browseEndpoint")?.jsonObject?.get("browseId")?.jsonPrimitive?.contentOrNull.orEmpty()
+                                    val chThumb = dav?.get("avatar")?.jsonObject?.get("avatarViewModel")?.jsonObject
+                                        ?.get("image")?.jsonObject?.get("sources")?.jsonArray?.lastOrNull()?.jsonObject
+                                        ?.get("url")?.jsonPrimitive?.contentOrNull.orEmpty()
+                                    out[vid] = VideoData(
+                                        id = vid,
+                                        title = title,
+                                        views = viewsText,
+                                        published = pubText,
+                                        thumbnail = "https://i.ytimg.com/vi/$vid/hqdefault.jpg",
+                                        uploader = author,
+                                        channelId = cid,
+                                        channelTitle = author,
+                                        channelThumbnail = normalizeThumb(chThumb)
+                                    )
+                                }
                             }
-                        } else {
-                            addRenderer(obj)
+                            "tileRenderer" -> {
+                                val meta = obj["metadata"]?.jsonObject?.get("tileMetadataRenderer")?.jsonObject
+                                val vid = obj["contentId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                val title = readText(meta?.get("title"))
+                                if (vid.length == 11 && title.isNotBlank() && !out.containsKey(vid)) {
+                                    val lines = meta?.get("lines")?.jsonArray.orEmpty()
+                                    val lineTexts = lines.mapNotNull { ln ->
+                                        val items = ln.jsonObject["lineRenderer"]?.jsonObject?.get("items")?.jsonArray.orEmpty()
+                                        items.mapNotNull { it.jsonObject["lineItemRenderer"]?.jsonObject?.get("text")?.let(::readText)?.takeIf(String::isNotBlank) }
+                                            .joinToString(" • ")
+                                            .takeIf(String::isNotBlank)
+                                    }
+                                    val parts0 = lineTexts.firstOrNull().orEmpty().split(Regex("\\s*[•·]\\s*")).map(String::trim).filter(String::isNotBlank)
+                                    val author = cleanChannel(parts0.firstOrNull().orEmpty())
+                                    val metaParts = (if (author.isNotBlank()) parts0.drop(1) else parts0) + lineTexts.drop(1)
+                                    val viewsText = metaParts.firstOrNull { Regex("""(views?|lượt xem|\d+[kmbntr])""", RegexOption.IGNORE_CASE).containsMatchIn(it) }.orEmpty()
+                                    val pubText = metaParts.firstOrNull { Regex("""(ago|trước|second|minute|hour|day|week|month|year|giây|phút|giờ|ngày|tuần|tháng|năm)""", RegexOption.IGNORE_CASE).containsMatchIn(it) }.orEmpty()
+                                    val durText = readText(
+                                        obj["header"]?.jsonObject?.get("tileHeaderRenderer")?.jsonObject
+                                            ?.get("thumbnailOverlays")?.jsonArray?.firstOrNull()?.jsonObject
+                                            ?.get("thumbnailOverlayTimeStatusRenderer")?.jsonObject?.get("text")
+                                    )
+                                    val cid = lines.firstOrNull()?.jsonObject?.get("lineRenderer")?.jsonObject
+                                        ?.get("items")?.jsonArray?.firstOrNull()?.jsonObject
+                                        ?.get("lineItemRenderer")?.jsonObject?.get("text")?.jsonObject
+                                        ?.get("runs")?.jsonArray?.firstOrNull()?.jsonObject
+                                        ?.get("navigationEndpoint")?.jsonObject?.get("browseEndpoint")?.jsonObject
+                                        ?.get("browseId")?.jsonPrimitive?.contentOrNull.orEmpty()
+                                    out[vid] = VideoData(
+                                        id = vid,
+                                        title = title,
+                                        duration = durText,
+                                        durationSeconds = parseDuration(durText),
+                                        views = viewsText,
+                                        published = pubText,
+                                        thumbnail = "https://i.ytimg.com/vi/$vid/hqdefault.jpg",
+                                        uploader = author,
+                                        channelId = cid,
+                                        channelTitle = author
+                                    )
+                                }
+                            }
+                            else -> addRenderer(obj)
                         }
                     }
                     el.values.forEach { walk(it) }

@@ -271,7 +271,7 @@ object InnerTubeApi {
 
         val (nextJson, resolvedTuple) = coroutineScope {
             val nextDef = async {
-                post("next", JSONObject().put("videoId", id), if (token != null) ClientKind.TVHTML5 else ClientKind.WEB, token, vd)
+                post("next", JSONObject().put("videoId", id), ClientKind.WEB, null, vd)
             }
             val playerDef = async { resolvePlayableVideo(id, token, vd) }
             nextDef.await() to playerDef.await()
@@ -610,6 +610,25 @@ object InnerTubeApi {
         extractVideos(post("browse", JSONObject().put("browseId", "FEsubscriptions"), ClientKind.TVHTML5, tok, getVisitorData()))
     }
 
+    private fun parseCount(raw: String): Int {
+        val s = raw.replace("\u00a0", " ").trim()
+        if (s.isBlank()) return 0
+        val m = Regex("""([\d.,]+)\s*([KkMmBbNn])""").find(s)
+        if (m != null) {
+            var num = m.groupValues[1]
+            num = if (num.contains(",") && !num.contains(".")) num.replace(",", ".") else num.replace(",", "")
+            val base = num.toDoubleOrNull() ?: return 0
+            val mult = when (m.groupValues[2].lowercase()) {
+                "k", "n" -> 1_000.0
+                "m" -> 1_000_000.0
+                "b" -> 1_000_000_000.0
+                else -> 1.0
+            }
+            return (base * mult).toInt()
+        }
+        return s.filter { it.isDigit() }.toIntOrNull() ?: 0
+    }
+
     suspend fun getComments(videoId: String): List<InvidiousComment> = withContext(Dispatchers.IO) {
         val next = post("next", JSONObject().put("videoId", videoId), ClientKind.WEB, null, getVisitorData())
         var tok = ""
@@ -627,6 +646,21 @@ object InnerTubeApi {
                             }
                         }
                     }
+                    val ep = o.optJSONObject("engagementPanelSectionListRenderer")
+                    if (tok.isBlank() && ep?.optString("panelIdentifier") == "engagement-panel-comments-section") {
+                        fun findEp(n: Any?) {
+                            if (tok.isNotBlank()) return
+                            when (n) {
+                                is JSONObject -> {
+                                    val t = n.optJSONObject("continuationCommand")?.optString("token").orEmpty()
+                                    if (t.isNotBlank()) { tok = t; return }
+                                    n.keys().forEach { findEp(n.opt(it)) }
+                                }
+                                is JSONArray -> for (i in 0 until n.length()) findEp(n.opt(i))
+                            }
+                        }
+                        findEp(ep)
+                    }
                     o.keys().forEach { find(o.opt(it)) }
                 }
                 is JSONArray -> for (i in 0 until o.length()) find(o.opt(i))
@@ -636,12 +670,48 @@ object InnerTubeApi {
         if (tok.isBlank()) return@withContext emptyList()
         val res = post("next", JSONObject().put("continuation", tok), ClientKind.WEB, null, getVisitorData())
         val list = mutableListOf<InvidiousComment>()
+        val seenIds = HashSet<String>()
         fun walk(o: Any?) {
             when (o) {
                 is JSONObject -> {
+                    o.optJSONObject("commentEntityPayload")?.let { cep ->
+                        val props = cep.optJSONObject("properties")
+                        val auth = cep.optJSONObject("author")
+                        val tb = cep.optJSONObject("toolbar")
+                        val cid = props?.optString("commentId").orEmpty()
+                        val text = props?.optJSONObject("content")?.optString("content").orEmpty()
+                        if (text.isNotBlank() && (cid.isBlank() || seenIds.add(cid))) {
+                            val av = auth?.optString("avatarThumbnailUrl").orEmpty().let { if (it.startsWith("//")) "https:$it" else it }
+                            val likeText = tb?.optString("likeCountNotliked").orEmpty().ifBlank { tb?.optString("likeCountLiked").orEmpty() }
+                            list.add(
+                                InvidiousComment(
+                                    author = auth?.optString("displayName").orEmpty().ifBlank { "User" },
+                                    authorThumbnails = if (av.isNotBlank()) listOf(InvidiousThumbnail(url = av)) else emptyList(),
+                                    authorId = auth?.optString("channelId").orEmpty(),
+                                    content = text,
+                                    publishedText = props?.optString("publishedTime").orEmpty(),
+                                    likeCount = parseCount(likeText),
+                                    commentId = cid,
+                                    authorIsChannelOwner = auth?.optBoolean("isCreator", false) == true,
+                                )
+                            )
+                        }
+                    }
                     o.optJSONObject("commentRenderer")?.let { c ->
+                        val cid = c.optString("commentId")
                         val text = readText(c.opt("contentText"))
-                        if (text.isNotBlank()) list.add(InvidiousComment(author = readText(c.opt("authorText")), content = text, publishedText = readText(c.opt("publishedTimeText")), commentId = c.optString("commentId")))
+                        if (text.isNotBlank() && (cid.isBlank() || seenIds.add(cid))) {
+                            list.add(
+                                InvidiousComment(
+                                    author = readText(c.opt("authorText")).ifBlank { "User" },
+                                    content = text,
+                                    publishedText = readText(c.opt("publishedTimeText")),
+                                    likeCount = parseCount(readText(c.opt("voteCount"))),
+                                    commentId = cid,
+                                    authorIsChannelOwner = c.optBoolean("authorIsChannelOwner", false),
+                                )
+                            )
+                        }
                     }
                     o.keys().forEach { walk(o.opt(it)) }
                 }
@@ -684,20 +754,86 @@ object InnerTubeApi {
 
     private fun extractVideos(root: Any?): List<InvidiousVideo> {
         val out = LinkedHashMap<String, InvidiousVideo>()
+        fun cleanChannel(raw: String): String {
+            val first = raw.trim().split(Regex("\\s*[•·]\\s*")).firstOrNull()?.trim().orEmpty()
+            if (first.isBlank()) return ""
+            if (Regex("""^\d[\d.,\s]*(k|m|b|n|tr|t|views?|lượt xem)""", RegexOption.IGNORE_CASE).containsMatchIn(first)) return ""
+            return first
+        }
         fun walk(o: Any?) {
             when (o) {
                 is JSONObject -> {
+                    o.optJSONObject("lockupViewModel")?.let { lmObj ->
+                        val vid = lmObj.optString("contentId")
+                        val lm = lmObj.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel")
+                        val title = readText(lm?.opt("title"))
+                        if (vid.length == 11 && title.isNotBlank() && !out.containsKey(vid)) {
+                            val rows = lm?.optJSONObject("metadata")?.optJSONObject("contentMetadataViewModel")?.optJSONArray("metadataRows")
+                            val author = cleanChannel(readText(rows?.optJSONObject(0)?.optJSONArray("metadataParts")?.optJSONObject(0)?.opt("text")))
+                            val row1 = rows?.optJSONObject(1)?.optJSONArray("metadataParts")
+                            val views = readText(row1?.optJSONObject(0)?.opt("text")).filter { it.isDigit() }.toLongOrNull()
+                            val pub = readText(row1?.optJSONObject(1)?.opt("text"))
+                            val cid = lm?.optJSONObject("image")?.optJSONObject("decoratedAvatarViewModel")
+                                ?.optJSONObject("rendererContext")?.optJSONObject("commandContext")
+                                ?.optJSONObject("onTap")?.optJSONObject("innertubeCommand")
+                                ?.optJSONObject("browseEndpoint")?.optString("browseId").orEmpty()
+                            out[vid] = InvidiousVideo(
+                                videoId = vid, title = title, author = author, authorId = cid,
+                                viewCount = views, publishedText = pub,
+                                videoThumbnails = listOf(InvidiousThumbnail(url = "https://i.ytimg.com/vi/$vid/hqdefault.jpg")),
+                            )
+                        }
+                    }
+                    o.optJSONObject("tileRenderer")?.let { tr ->
+                        val vid = tr.optString("contentId")
+                        val meta = tr.optJSONObject("metadata")?.optJSONObject("tileMetadataRenderer")
+                        val title = readText(meta?.opt("title"))
+                        if (vid.length == 11 && title.isNotBlank() && !out.containsKey(vid)) {
+                            val lines = meta?.optJSONArray("lines")
+                            val lineTexts = buildList {
+                                if (lines != null) {
+                                    for (i in 0 until lines.length()) {
+                                        val items = lines.optJSONObject(i)?.optJSONObject("lineRenderer")?.optJSONArray("items") ?: continue
+                                        val joined = buildList {
+                                            for (j in 0 until items.length()) {
+                                                readText(items.optJSONObject(j)?.optJSONObject("lineItemRenderer")?.opt("text"))
+                                                    .takeIf { it.isNotBlank() }?.let(::add)
+                                            }
+                                        }.joinToString(" • ")
+                                        if (joined.isNotBlank()) add(joined)
+                                    }
+                                }
+                            }
+                            val parts0 = lineTexts.firstOrNull().orEmpty().split(Regex("\\s*[•·]\\s*")).map(String::trim).filter(String::isNotBlank)
+                            val author = cleanChannel(parts0.firstOrNull().orEmpty())
+                            val metaParts = (if (author.isNotBlank()) parts0.drop(1) else parts0) + lineTexts.drop(1)
+                            val views = metaParts.firstOrNull { Regex("""(views?|lượt xem|\d+[kmbntr])""", RegexOption.IGNORE_CASE).containsMatchIn(it) }?.filter { it.isDigit() }?.toLongOrNull()
+                            val pub = metaParts.firstOrNull { Regex("""(ago|trước|second|minute|hour|day|week|month|year|giây|phút|giờ|ngày|tuần|tháng|năm)""", RegexOption.IGNORE_CASE).containsMatchIn(it) }.orEmpty()
+                            val dur = parseDur(readText(tr.optJSONObject("header")?.optJSONObject("tileHeaderRenderer")?.optJSONArray("thumbnailOverlays")?.optJSONObject(0)?.optJSONObject("thumbnailOverlayTimeStatusRenderer")?.opt("text")))
+                            out[vid] = InvidiousVideo(
+                                videoId = vid, title = title, author = author, lengthSeconds = dur,
+                                viewCount = views, publishedText = pub,
+                                videoThumbnails = listOf(InvidiousThumbnail(url = "https://i.ytimg.com/vi/$vid/hqdefault.jpg")),
+                            )
+                        }
+                    }
                     for (k in listOf("videoRenderer", "compactVideoRenderer", "gridVideoRenderer")) {
                         val r = o.optJSONObject(k) ?: continue
                         val vid = r.optString("videoId")
                         val title = readText(r.opt("title"))
                         if (vid.length == 11 && title.isNotBlank() && !out.containsKey(vid)) {
                             val author = readText(r.opt("ownerText")).ifBlank { readText(r.opt("longBylineText")) }.ifBlank { readText(r.opt("shortBylineText")) }
+                            val cid = r.optJSONObject("ownerText")?.optJSONArray("runs")?.optJSONObject(0)
+                                ?.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")?.optString("browseId").orEmpty()
+                                .ifBlank {
+                                    r.optJSONObject("longBylineText")?.optJSONArray("runs")?.optJSONObject(0)
+                                        ?.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")?.optString("browseId").orEmpty()
+                                }
                             val dur = parseDur(readText(r.opt("lengthText")))
                             val views = readText(r.opt("shortViewCountText")).ifBlank { readText(r.opt("viewCountText")) }.filter { it.isDigit() }.toLongOrNull()
                             val pub = readText(r.opt("publishedTimeText"))
                             out[vid] = InvidiousVideo(
-                                videoId = vid, title = title, author = author, lengthSeconds = dur,
+                                videoId = vid, title = title, author = author, authorId = cid, lengthSeconds = dur,
                                 viewCount = views, publishedText = pub,
                                 videoThumbnails = listOf(InvidiousThumbnail(url = "https://i.ytimg.com/vi/$vid/hqdefault.jpg")),
                             )
