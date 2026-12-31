@@ -53,6 +53,8 @@ object InnerTubeApi {
     private const val VISIONOS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
     private const val ANDROID_VR_UA = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
     private const val ANDROID_UA = "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip"
+    private const val IOS_UA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+    private const val EXO_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     private const val WEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     private val STS_REGEX = Regex("""signatureTimestamp:(\d+)""")
@@ -64,13 +66,19 @@ object InnerTubeApi {
         .followRedirects(true)
         .build()
 
+    private val probeClient = OkHttpClient.Builder()
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(4, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
     @Volatile private var npReady = false
     @Volatile private var cachedVd = ""
     @Volatile private var cachedVdTs = 0L
     @Volatile private var cachedSts = 0
     @Volatile private var cachedStsTs = 0L
 
-    private enum class ClientKind { TVHTML5, TV_DOWNGRADED, WEB, VISIONOS, ANDROID_VR, ANDROID }
+    private enum class ClientKind { TVHTML5, TV_DOWNGRADED, WEB, VISIONOS, ANDROID_VR, ANDROID, IOS }
 
     fun ensureNewPipe() {
         if (npReady) return
@@ -159,6 +167,7 @@ object InnerTubeApi {
                 ClientKind.VISIONOS -> { put("clientName", "VISIONOS"); put("clientVersion", "1.02"); put("deviceMake", "Apple"); put("deviceModel", "RealityDevice17,1"); put("osName", "visionOS"); put("osVersion", "26.5.23O471"); put("userAgent", VISIONOS_UA); put("hl", lang); put("gl", reg) }
                 ClientKind.ANDROID_VR -> { put("clientName", "ANDROID_VR"); put("clientVersion", "1.65.10"); put("deviceMake", "Oculus"); put("deviceModel", "Quest 3"); put("androidSdkVersion", 32); put("osName", "Android"); put("osVersion", "12L"); put("hl", lang); put("gl", reg) }
                 ClientKind.ANDROID -> { put("clientName", "ANDROID"); put("clientVersion", "20.10.38"); put("androidSdkVersion", 30); put("osName", "Android"); put("osVersion", "11"); put("hl", lang); put("gl", reg) }
+                ClientKind.IOS -> { put("clientName", "IOS"); put("clientVersion", "20.10.4"); put("deviceMake", "Apple"); put("deviceModel", "iPhone16,2"); put("osName", "iPhone"); put("osVersion", "18.3.2.22D82"); put("hl", lang); put("gl", reg) }
             }
             if (vd.isNotBlank()) put("visitorData", vd)
         }
@@ -171,6 +180,7 @@ object InnerTubeApi {
             ClientKind.VISIONOS -> rb.header("User-Agent", VISIONOS_UA).header("X-YouTube-Client-Name", "101").header("X-YouTube-Client-Version", "1.02")
             ClientKind.ANDROID_VR -> rb.header("User-Agent", ANDROID_VR_UA).header("X-YouTube-Client-Name", "28").header("X-YouTube-Client-Version", "1.65.10")
             ClientKind.ANDROID -> rb.header("User-Agent", ANDROID_UA).header("X-YouTube-Client-Name", "3").header("X-YouTube-Client-Version", "20.10.38")
+            ClientKind.IOS -> rb.header("User-Agent", IOS_UA).header("X-YouTube-Client-Name", "5").header("X-YouTube-Client-Version", "20.10.4")
         }
         if (vd.isNotBlank()) rb.header("X-Goog-Visitor-Id", vd)
         if (!accessToken.isNullOrBlank()) {
@@ -209,6 +219,49 @@ object InnerTubeApi {
         }.getOrDefault("")
     }
 
+    private fun probePlayable(url: String, userAgent: String = ""): Boolean {
+        if (url.isBlank()) return false
+        return try {
+            val req = Request.Builder()
+                .url(url)
+                .get()
+                .header("User-Agent", userAgent.ifBlank { EXO_UA })
+                .header("Range", "bytes=0-0")
+                .build()
+            probeClient.newCall(req).execute().use { r ->
+                when (r.code) {
+                    in 200..299, 302 -> true
+                    403, 404, 410 -> false
+                    else -> true
+                }
+            }
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun extractQueryParam(url: String, name: String): String {
+        val qIdx = url.indexOf('?')
+        if (qIdx < 0) return ""
+        return url.substring(qIdx + 1)
+            .split("&")
+            .firstOrNull { it.startsWith("$name=") }
+            ?.substringAfter("=")
+            ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
+            .orEmpty()
+    }
+
+    private fun replaceQueryParam(url: String, name: String, value: String): String {
+        val encoded = URLEncoder.encode(value, "UTF-8")
+        val regex = Regex("([?&])$name=[^&]*")
+        return if (regex.containsMatchIn(url)) {
+            url.replace(regex, "$1$name=$encoded")
+        } else {
+            val sep = if (url.contains("?")) "&" else "?"
+            "$url$sep$name=$encoded"
+        }
+    }
+
     suspend fun getVideo(videoId: String): InvidiousVideo = withContext(Dispatchers.IO) {
         val id = videoId.trim()
         require(id.isNotBlank()) { "Empty videoId" }
@@ -216,23 +269,20 @@ object InnerTubeApi {
         val token = TvYouTubeAuth.getValidAccessToken()
         val vd = getVisitorData()
 
-        val (nextJson, playerTuple) = coroutineScope {
+        val (nextJson, resolvedTuple) = coroutineScope {
             val nextDef = async {
                 post("next", JSONObject().put("videoId", id), if (token != null) ClientKind.TVHTML5 else ClientKind.WEB, token, vd)
             }
-            val playerDef = async { resolvePlayer(id, token, vd) }
+            val playerDef = async { resolvePlayableVideo(id, token, vd) }
             nextDef.await() to playerDef.await()
         }
 
-        val (playerJson, antiBot) = playerTuple
+        val (playerJson, clientKind, antiBot) = resolvedTuple
         val meta = extractNextMeta(nextJson)
         val related = extractVideos(nextJson).filter { it.videoId != id }.take(16)
 
-        if (playerJson == null && antiBot != null) {
-            throw TvLoginRequiredException(antiBot)
-        }
         if (playerJson != null) {
-            val parsed = parsePlayerJson(id, playerJson, meta, related)
+            val parsed = parsePlayerJson(id, playerJson, clientKind, meta, related)
             if (parsed.formatStreams.isNotEmpty() || parsed.adaptiveFormats.isNotEmpty() || !parsed.hlsUrl.isNullOrBlank()) {
                 return@withContext parsed
             }
@@ -269,20 +319,28 @@ object InnerTubeApi {
         np ?: throw TvLoginRequiredException("Sign in to confirm you're not a bot or retry.")
     }
 
-    private fun resolvePlayer(id: String, token: String?, vd: String): Pair<JSONObject?, String?> {
+    private suspend fun resolvePlayableVideo(id: String, token: String?, vd: String): Triple<JSONObject?, ClientKind, String?> {
         val attempts = buildList {
             if (!token.isNullOrBlank()) add(ClientKind.TV_DOWNGRADED to true)
-            add(ClientKind.VISIONOS to false)
-            add(ClientKind.ANDROID_VR to false)
             add(ClientKind.ANDROID to false)
+            add(ClientKind.VISIONOS to false)
+            add(ClientKind.IOS to false)
             add(ClientKind.TV_DOWNGRADED to false)
         }
         var antiBot: String? = null
-        val sts by lazy { getSignatureTimestamp(id) }
+        var cachedPlayerSts: Int? = null
         for ((kind, useAuth) in attempts) {
             val p = JSONObject().put("videoId", id).put("contentCheckOk", true).put("racyCheckOk", true)
-            if (kind == ClientKind.TV_DOWNGRADED && sts > 0) {
-                p.put("playbackContext", JSONObject().put("contentPlaybackContext", JSONObject().put("html5Preference", "HTML5_PREF_WANTS").put("lactMilliseconds", 60000).put("isInlinePlaybackNoAd", true).put("signatureTimestamp", sts)))
+            if (kind == ClientKind.TV_DOWNGRADED) {
+                val sts = cachedPlayerSts ?: run {
+                    val fetched = TvJsDecipherer.getSignatureTimestamp().takeIf { it > 0 }
+                        ?: getSignatureTimestamp(id)
+                    cachedPlayerSts = fetched
+                    fetched
+                }
+                if (sts > 0) {
+                    p.put("playbackContext", JSONObject().put("contentPlaybackContext", JSONObject().put("html5Preference", "HTML5_PREF_WANTS").put("lactMilliseconds", 60000).put("isInlinePlaybackNoAd", true).put("signatureTimestamp", sts)))
+                }
             }
             val resp = post("player", p, kind, if (useAuth) token else null, vd) ?: continue
             val ps = resp.optJSONObject("playabilityStatus")
@@ -292,25 +350,112 @@ object InnerTubeApi {
                 if (st == "LOGIN_REQUIRED" || isAntiBot(reason)) antiBot = reason.ifBlank { "Sign in to confirm you're not a bot" }
                 continue
             }
-            val sd = resp.optJSONObject("streamingData")
-            if (sd != null && (sd.optJSONArray("formats")?.length() ?: 0) + (sd.optJSONArray("adaptiveFormats")?.length() ?: 0) > 0) {
-                return resp to null
+            val parsed = parsePlayerJson(id, resp, kind, NextMeta(), emptyList())
+            val probeUrl = parsed.formatStreams.firstOrNull()?.url
+                ?: parsed.adaptiveFormats.firstOrNull { it.type.orEmpty().startsWith("video/") }?.url
+                ?: parsed.hlsUrl
+                ?: ""
+            if (probeUrl.isNotBlank() && probePlayable(probeUrl, if (kind == ClientKind.TV_DOWNGRADED) TV_DOWNGRADED_UA else "")) {
+                return Triple(resp, kind, null)
             }
         }
-        return null to antiBot
+        return Triple(null, ClientKind.ANDROID, antiBot)
     }
 
-    private fun parsePlayerJson(id: String, root: JSONObject, meta: NextMeta, related: List<InvidiousVideo>): InvidiousVideo {
+    private suspend fun parsePlayerJson(
+        id: String,
+        root: JSONObject,
+        clientKind: ClientKind,
+        meta: NextMeta,
+        related: List<InvidiousVideo>
+    ): InvidiousVideo {
         val details = root.optJSONObject("videoDetails") ?: JSONObject()
         val sd = root.optJSONObject("streamingData") ?: JSONObject()
+
+        data class RawFmt(
+            val obj: JSONObject,
+            val isMuxed: Boolean,
+            val baseUrl: String,
+            val s: String,
+            val sp: String,
+            val n: String,
+            val needsCipher: Boolean,
+            val needsDecipher: Boolean
+        )
+
+        val entries = mutableListOf<RawFmt>()
+        fun collect(f: JSONObject, isMuxed: Boolean) {
+            val raw = f.optString("url", "")
+            if (raw.isNotBlank()) {
+                val hasN = raw.contains("&n=") || raw.contains("?n=")
+                val nVal = if (hasN) extractQueryParam(raw, "n") else ""
+                entries.add(RawFmt(f, isMuxed, raw, "", "sig", nVal, needsCipher = false, needsDecipher = nVal.isNotBlank()))
+                return
+            }
+            val cipher = f.optString("signatureCipher").ifBlank { f.optString("cipher") }
+            if (cipher.isBlank()) return
+            val map = mutableMapOf<String, String>()
+            cipher.split("&").forEach { part ->
+                val i = part.indexOf('=')
+                if (i > 0) map[URLDecoder.decode(part.substring(0, i), "UTF-8")] = URLDecoder.decode(part.substring(i + 1), "UTF-8")
+            }
+            val base = map["url"].orEmpty()
+            val s = map["s"].orEmpty()
+            val sp = map["sp"].orEmpty().ifBlank { "sig" }
+            if (base.isBlank() || s.isBlank()) return
+            val nVal = extractQueryParam(base, "n")
+            entries.add(RawFmt(f, isMuxed, base, s, sp, nVal, needsCipher = true, needsDecipher = true))
+        }
+
+        sd.optJSONArray("formats")?.let { arr -> for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { collect(it, true) } }
+        sd.optJSONArray("adaptiveFormats")?.let { arr -> for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { collect(it, false) } }
+
+        val toDecipherIndices = entries.mapIndexedNotNull { idx, e -> if (e.needsDecipher) idx else null }
+        val batchResults = if (toDecipherIndices.isNotEmpty()) {
+            TvJsDecipherer.decipherBatch(
+                toDecipherIndices.map { i ->
+                    val e = entries[i]
+                    TvCipherRequest(url = e.baseUrl, s = e.s, sp = e.sp, n = e.n)
+                }
+            )
+        } else {
+            emptyList()
+        }
+        val decipherMap = mutableMapOf<Int, TvCipherResult>()
+        toDecipherIndices.forEachIndexed { pos, entryIdx ->
+            batchResults.getOrNull(pos)?.let { decipherMap[entryIdx] = it }
+        }
+
         val muxed = mutableListOf<InvidiousFormatStream>()
-        sd.optJSONArray("formats")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val f = arr.optJSONObject(i) ?: continue
-                val url = decipherUrl(id, f)
-                if (url.isBlank()) continue
-                val mime = f.optString("mimeType", "")
-                val w = f.optInt("width", 0); val h = f.optInt("height", 0)
+        val adaptive = mutableListOf<InvidiousAdaptiveFormat>()
+
+        entries.forEachIndexed { idx, e ->
+            val f = e.obj
+            val url = if (!e.needsDecipher) {
+                e.baseUrl
+            } else {
+                val res = decipherMap[idx]
+                var u = e.baseUrl
+                var ok = true
+                if (e.needsCipher) {
+                    val sig = res?.sig?.takeIf { it.isNotBlank() }
+                        ?: runCatching { YoutubeJavaScriptPlayerManager.deobfuscateSignature(id, e.s) }.getOrDefault("")
+                    if (sig.isBlank()) ok = false else u = replaceQueryParam(u, e.sp, sig)
+                }
+                if (ok && e.n.isNotBlank()) {
+                    val nOut = res?.n?.takeIf { it.isNotBlank() }
+                    u = if (nOut != null) {
+                        replaceQueryParam(u, "n", nOut)
+                    } else {
+                        runCatching { YoutubeJavaScriptPlayerManager.getUrlWithThrottlingParameterDeobfuscated(id, u) }.getOrDefault(u)
+                    }
+                }
+                if (ok) u else ""
+            }
+            if (url.isBlank()) return@forEachIndexed
+            val mime = f.optString("mimeType", "")
+            val w = f.optInt("width", 0); val h = f.optInt("height", 0)
+            if (e.isMuxed) {
                 muxed.add(InvidiousFormatStream(
                     url = url, itag = f.optInt("itag").toString(), type = mime,
                     quality = f.optString("quality"), fps = f.optInt("fps").takeIf { it > 0 },
@@ -319,16 +464,7 @@ object InnerTubeApi {
                     resolution = if (w > 0 && h > 0) "${w}x$h" else null,
                     qualityLabel = f.optString("qualityLabel").takeIf { it.isNotBlank() },
                 ))
-            }
-        }
-        val adaptive = mutableListOf<InvidiousAdaptiveFormat>()
-        sd.optJSONArray("adaptiveFormats")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val f = arr.optJSONObject(i) ?: continue
-                val url = decipherUrl(id, f)
-                if (url.isBlank()) continue
-                val mime = f.optString("mimeType", "")
-                val w = f.optInt("width", 0); val h = f.optInt("height", 0)
+            } else {
                 val at = f.optJSONObject("audioTrack")
                 val trackId = at?.optString("id")?.takeIf { it.isNotBlank() }
                 val trackName = at?.optString("displayName")?.takeIf { it.isNotBlank() }

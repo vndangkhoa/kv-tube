@@ -41,7 +41,8 @@ class KTubeTvApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        // Standalone YouTube Innertube mode (v2.0.0-tv): bootstrap Google OAuth & NewPipeExtractor.
+        // Standalone YouTube Innertube mode (v2.0.1-tv): bootstrap Google OAuth, WebView JS decipherer & NewPipeExtractor.
+        com.kvtube.tv.data.api.TvJsDecipherer.init(this)
         scope.launch {
             try {
                 MpdGenerator.cleanupOldMpds(this@KTubeTvApp)

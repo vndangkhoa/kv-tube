@@ -45,5 +45,7 @@
 
 # NewPipeExtractor 0.26+ bundles Rhino (JS engine) which references
 # JDK-only reflection/scripting classes that do not exist on Android.
+-keep class org.mozilla.javascript.** { *; }
+-dontwarn org.mozilla.javascript.**
 -dontwarn java.beans.**
 -dontwarn javax.script.**

@@ -31,7 +31,7 @@ class VideoRepository @Inject constructor(
         // Server calls are bounded so a slow/blocked backend can never hang
         // the UI forever.
         private const val SERVER_TIMEOUT_MS = 10_000L
-        private const val PLAYBACK_TIMEOUT_MS = 15_000L
+        private const val PLAYBACK_TIMEOUT_MS = 25_000L
         private const val EXTRACTOR_TIMEOUT_MS = 10_000L
         private const val FAST_FALLBACK_TIMEOUT_MS = 4_500L
         private const val SEARCH_DEGRADED_COOLDOWN_MS = 90_000L

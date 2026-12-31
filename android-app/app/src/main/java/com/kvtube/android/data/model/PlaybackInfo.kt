@@ -46,5 +46,7 @@ data class PlaybackInfo(
     @SerialName("video_formats")
     val videoFormats: List<PlaybackFormat> = emptyList(),
     @SerialName("audio_format")
-    val audioFormat: PlaybackFormat? = null
+    val audioFormat: PlaybackFormat? = null,
+    @SerialName("user_agent")
+    val userAgent: String = ""
 )

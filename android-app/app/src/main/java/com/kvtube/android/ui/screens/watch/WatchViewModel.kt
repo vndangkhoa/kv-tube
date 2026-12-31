@@ -193,7 +193,12 @@ class WatchViewModel @Inject constructor(
         val resolved = QualityTiers.resolve(tier, _uiState.value.playbackInfo) ?: return
         val (format, audioUrl) = resolved
 
-        playbackManager.play(videoId, format.url, audioUrl)
+        playbackManager.play(
+            videoId,
+            format.url,
+            audioUrl,
+            _uiState.value.playbackInfo?.userAgent?.takeIf { it.isNotBlank() }
+        )
 
         _uiState.value = _uiState.value.copy(
             selectedUrl = format.url,
@@ -216,6 +221,12 @@ class WatchViewModel @Inject constructor(
             startProgressiveFallback()
             return true
         }
+        val muxed = QualityTiers.resolveMuxedFallback(cachedPlaybackInfo ?: _uiState.value.playbackInfo)
+        if (!progressiveFallbackStarted && muxed != null && muxed.first.url != _uiState.value.selectedUrl) {
+            logToFile(TAG, "Merged stream stalled for $videoId — falling back to muxed stream")
+            startProgressiveFallback()
+            return true
+        }
         return false
     }
 
@@ -227,6 +238,12 @@ class WatchViewModel @Inject constructor(
         // before surfacing any error.
         if (dashActive && !progressiveFallbackStarted) {
             logToFile(TAG, "DASH playback failed for $videoId — falling back to progressive stream")
+            startProgressiveFallback()
+            return
+        }
+        val muxed = QualityTiers.resolveMuxedFallback(cachedPlaybackInfo ?: _uiState.value.playbackInfo)
+        if (!progressiveFallbackStarted && muxed != null && muxed.first.url != _uiState.value.selectedUrl) {
+            logToFile(TAG, "Merged stream failed for $videoId — falling back to muxed stream")
             startProgressiveFallback()
             return
         }
@@ -439,7 +456,7 @@ class WatchViewModel @Inject constructor(
             }
             val (format, audioUrl) = resolved
             // Same video → PlaybackManager.play() resumes at the current position.
-            playbackManager.play(videoId, format.url, audioUrl)
+            playbackManager.play(videoId, format.url, audioUrl, info.userAgent.takeIf { it.isNotBlank() })
             _uiState.value = _uiState.value.copy(
                 playbackInfo = info,
                 error = null,
@@ -598,9 +615,14 @@ class WatchViewModel @Inject constructor(
         var extractedHeight = 0
 
         val serverStarted = android.os.SystemClock.elapsedRealtime()
-        playback = bundleDeferred.await()?.playbackInfo?.takeIf { it.videoFormats.isNotEmpty() }
+        val bundle = bundleDeferred.await()
+        if (bundle == null && _uiState.value.loginRequired) {
+            _uiState.value = _uiState.value.copy(isLoading = false)
+            return
+        }
+        playback = bundle?.playbackInfo?.takeIf { it.videoFormats.isNotEmpty() }
             ?: cachedPlaybackInfo?.takeIf { it.videoFormats.isNotEmpty() }
-            ?: withTimeoutOrNull(18_000L) {
+            ?: withTimeoutOrNull(25_000L) {
                 runCatching { videoRepository.getPlaybackInfo(videoId) }.getOrNull()
             }
         if (playback != null && playback.videoFormats.isNotEmpty()) {
@@ -659,7 +681,7 @@ class WatchViewModel @Inject constructor(
             channelTitle = currentVideo?.displayChannelTitle.orEmpty(),
             thumbnail = currentVideo?.displayThumbnail.orEmpty()
         )
-        playbackManager.play(videoId, videoUrl, audioUrl)
+        playbackManager.play(videoId, videoUrl, audioUrl, playback?.userAgent?.takeIf { it.isNotBlank() })
 
         _uiState.value = _uiState.value.copy(
             video = currentVideo?.takeIf { it.title.isNotBlank() } ?: VideoData(id = videoId, title = resolvedTitle),

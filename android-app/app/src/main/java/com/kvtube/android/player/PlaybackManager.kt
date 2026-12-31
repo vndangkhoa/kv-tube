@@ -489,7 +489,7 @@ class PlaybackManager @Inject constructor(
      *
      *  Never throws: any player failure is logged and swallowed so a bad
      *  stream / codec problem can never take the whole app down. */
-    fun play(videoId: String, videoUrl: String, audioUrl: String?) {
+    fun play(videoId: String, videoUrl: String, audioUrl: String?, userAgent: String? = null) {
         if (videoUrl.isBlank()) return
         try {
             val key = "$videoId|$videoUrl"
@@ -536,10 +536,15 @@ class PlaybackManager @Inject constructor(
                 .setMediaMetadata(mediaMetadata)
                 .build()
 
-            val videoSource = ProgressiveMediaSource.Factory(httpFactory)
+            val sourceFactory = if (!userAgent.isNullOrBlank()) {
+                OkHttpDataSource.Factory(KvHttp.client).setUserAgent(userAgent)
+            } else {
+                httpFactory
+            }
+            val videoSource = ProgressiveMediaSource.Factory(sourceFactory)
                 .createMediaSource(videoItem)
             val mediaSource = if (!audioUrl.isNullOrBlank()) {
-                val audioSource = ProgressiveMediaSource.Factory(httpFactory)
+                val audioSource = ProgressiveMediaSource.Factory(sourceFactory)
                     .createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))
                 MergingMediaSource(videoSource, audioSource)
             } else {

@@ -90,7 +90,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val TAG = "ExoPlayerView"
-private const val STARTUP_STALL_TIMEOUT_MS = 4_000L
+private const val STARTUP_STALL_TIMEOUT_MS = 10_000L
 private const val STALL_TIMEOUT_MS = 8_000L
 private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
